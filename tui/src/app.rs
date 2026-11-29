@@ -17,7 +17,7 @@ use crate::home::{self, Home};
 use crate::protocol::{self, Incoming, Kind, Runtime, State, Status};
 use crate::screen::Screen;
 use crate::text::{self, fill, lead, wrap};
-use crate::theme::{Terminal, Theme};
+use crate::theme::{Terminal, Theme, program_status};
 use crate::transcript::{self, Look, MARGIN, indented, margin};
 
 /// The commands and what each does. `/queue`, `/effort`, `/agents`, and `/locate` are offered only
@@ -110,6 +110,12 @@ enum Reply {
     Snapshot,
     /// Anything whose only answer worth showing is a refusal's reason.
     Op,
+    /// A prompt sent, with the draft and attachments it took, which a refusal gives back: the
+    /// runtime saved nothing of it.
+    Prompt {
+        draft: String,
+        attachments: Vec<Attachment>,
+    },
     /// A model selection, which closes the picker once it lands.
     Select,
     /// A provider key or local server saved, which opens the models it brought.
@@ -190,15 +196,21 @@ impl Picker {
         Self { kind, title, query: String::new(), rows, selected, loading: false, armed: None }
     }
 
-    /// The rows the query matches, each section's header kept above its matches.
+    /// The rows the query matches, by their text or their section's (a provider's name finds its
+    /// models), each section's header kept above its matches.
     fn visible(&self) -> Vec<&Row> {
         let query = self.query.to_lowercase();
         let mut shown = Vec::new();
         let mut header: Option<&Row> = None;
+        let mut section = "";
         for row in &self.rows {
             if row.header {
                 header = Some(row);
-            } else if format!("{} {}", row.label, row.detail).to_lowercase().contains(&query) {
+                section = &row.label;
+            } else if format!("{} {} {section}", row.label, row.detail)
+                .to_lowercase()
+                .contains(&query)
+            {
                 shown.extend(header.take());
                 shown.push(row);
             }
@@ -271,7 +283,8 @@ pub struct App {
     /// The entries printed to the scrollback; they never redraw.
     printed: HashSet<u64>,
     resets: u64,
-    session: Option<String>,
+    /// The session on screen, by workspace path and id.
+    session: Option<(String, String)>,
     overlay: Option<Overlay>,
     /// The model catalog as last listed, before favorites are arranged.
     catalog: Vec<Row>,
@@ -283,6 +296,12 @@ pub struct App {
     notice: Option<(String, bool)>,
     frame: usize,
     turn_started: Option<Instant>,
+    /// Esc stopped the turn running, which ends it idle rather than done.
+    stopped: bool,
+    /// How the last turn ended for Rex, with a line about it: idle, done, or error.
+    outcome: (&'static str, String),
+    /// The status last reported to Rex.
+    reported: String,
     quit_armed: Option<Instant>,
     focused: bool,
     release: Option<String>,
@@ -321,6 +340,9 @@ impl App {
             notice: None,
             frame: 0,
             turn_started: None,
+            stopped: false,
+            outcome: ("idle", String::new()),
+            reported: String::new(),
             quit_armed: None,
             focused: true,
             release: None,
@@ -402,6 +424,9 @@ impl App {
                         self.exited = Some(format!("Otis could not start: {reason}"));
                         self.done = true;
                     }
+                    (Err(reason), reply @ Reply::Prompt { .. }) => {
+                        self.reply(reply, json!({ "accepted": false, "reason": reason }))
+                    }
                     (Err(reason), Reply::Models | Reply::Catalogs) => {
                         self.overlay = None;
                         self.tell(reason, true);
@@ -442,7 +467,19 @@ impl App {
                     self.tell(reason, true);
                 }
             }
-            Reply::Op => {}
+            // A skill installed, updated, removed, or turned off changes the menu, which lists
+            // the skills again when it next opens.
+            Reply::Op => self.skills = None,
+            // A draft typed since waits; the refused one comes back only to an empty composer.
+            Reply::Prompt { draft, mut attachments } if accepted == Some(false) => {
+                self.tell(reason, true);
+                if self.composer.is_empty() {
+                    self.composer.set(&draft);
+                }
+                attachments.append(&mut self.attachments);
+                self.attachments = attachments;
+            }
+            Reply::Prompt { .. } => {}
             // The model picker closes once the chosen model is the one in use.
             Reply::Select => {
                 if self.open_picker(PickerKind::Model).is_some() {
@@ -599,9 +636,7 @@ impl App {
                     };
                     self.op("setSkillHidden", vec![json!(name), json!(!skill.hidden)]);
                     let state = if skill.hidden { "back on" } else { "off" };
-                    self.tell(format!("Turned /{name} {state}."), false);
-                    self.skills = None;
-                    return;
+                    return self.tell(format!("Turned /{name} {state}."), false);
                 }
                 let invocable = skills.into_iter().filter(|s| s.user_invocable && !s.hidden);
                 let menu =
@@ -672,6 +707,32 @@ impl App {
         }
         if status.busy && !was_busy {
             self.turn_started = Some(Instant::now());
+            self.stopped = false;
+        }
+        // A turn ends in its last answer, which a failure leaves as `Error: <reason>`.
+        if was_busy && !status.busy {
+            let turn = self.state.entries.iter().rev().take_while(|e| !e.by_user());
+            let mut answers = turn.filter(|e| e.kind == Kind::Message).map(|e| e.text.as_str());
+            let answer = answers.next().unwrap_or("");
+            self.outcome = match answer.strip_prefix("Error: ") {
+                _ if self.stopped => ("idle", String::new()),
+                Some(reason) => ("error", reason.to_string()),
+                None => ("done", answer.to_string()),
+            };
+        }
+        // Rex shows on the tab what Otis is doing; it hears only of a change.
+        if self.terminal.rex {
+            let report = match &status.permission {
+                Some(permission) => {
+                    program_status("blocked", Some("permission"), &permission.label)
+                }
+                None if status.busy => program_status("working", None, ""),
+                None => program_status(self.outcome.0, None, &self.outcome.1),
+            };
+            if report != self.reported {
+                print!("{report}");
+                self.reported = report;
+            }
         }
         // A finished turn rings through the runtime's notice; a question rings here.
         if status.permission.as_ref().is_some_and(|p| Some(p.id) != asked) {
@@ -757,6 +818,7 @@ impl App {
                 return;
             }
             if self.state.status.busy {
+                self.stopped = true;
                 self.op("stop", vec![]);
             }
             match self.quit_armed {
@@ -795,7 +857,10 @@ impl App {
                 self.op("setPermissionMode", vec![json!(if auto { "ask" } else { "auto" })]);
             }
             KeyCode::Esc if chosen.is_some() => self.menu_dismissed = true,
-            KeyCode::Esc if self.state.status.busy => self.op("stop", vec![]),
+            KeyCode::Esc if self.state.status.busy => {
+                self.stopped = true;
+                self.op("stop", vec![]);
+            }
             KeyCode::Up if chosen.is_some() => self.menu_index = self.menu_index.saturating_sub(1),
             KeyCode::Down if chosen.is_some() => {
                 self.menu_index = (self.menu_index + 1).min(menu.len() - 1)
@@ -1106,25 +1171,31 @@ impl App {
                 self.tell("Choose a model first.", true);
                 return self.open_models();
             }
-            let attachments: Vec<Value> = self
+            let inputs: Vec<Value> = self
                 .attachments
-                .drain(..)
+                .iter()
                 .map(|a| {
                     let bytes = protocol::bytes(&a.bytes);
                     json!({ "name": a.name, "mimeType": a.mime, "bytes": bytes })
                 })
                 .collect();
             let prompt = if queue { argument } else { text.as_str() };
-            let args = vec![json!(prompt), json!(attachments), json!(queue)];
-            self.composer.take();
-            return self.op("sendPrompt", args);
+            let args = vec![json!(prompt), json!(inputs), json!(queue)];
+            let reply = Reply::Prompt {
+                draft: self.composer.take(),
+                attachments: std::mem::take(&mut self.attachments),
+            };
+            return self.call("sendPrompt", args, reply);
         }
         self.composer.take();
         let status = &self.state.status;
         match command {
             "/new" => self.op("startNewSession", vec![]),
+            // Opens on the sessions known now; the rescan, which finds those other windows saved,
+            // updates them through status.
             "/history" => {
                 self.picker(PickerKind::Session, "Sessions", session_rows(status));
+                self.op("refreshSessions", vec![]);
             }
             "/fork" => match status.session.as_ref().map(|s| s.id.clone()) {
                 Some(id) => self.op("forkSession", vec![json!(id)]),
@@ -1258,6 +1329,10 @@ impl App {
         rows.insert(0, Row::header("hosted", "Hosted"));
         rows.push(Row::header("local", "On this computer"));
         for (id, name, default) in SERVERS {
+            // oMLX runs on macOS only, as the runtime's `serverProviders` has it.
+            if id == "omlx" && !cfg!(target_os = "macos") {
+                continue;
+            }
             let saved = match id {
                 "ollama" => status.pair_endpoints.ollama.clone(),
                 "lmStudio" => status.pair_endpoints.lm_studio.clone(),
@@ -1319,7 +1394,10 @@ impl App {
         // without a reset. A reset within the same session resends what is already printed; an
         // empty session brings the home screen back, and another's transcript prints whole, under
         // a rule naming it.
-        let session = self.state.status.session.as_ref().map(|s| s.id.clone());
+        // Ids repeat across workspaces, so the workspace is part of which session it is.
+        let status = &self.state.status;
+        let session =
+            status.session.as_ref().map(|s| (status.workspace.path.clone(), s.id.clone()));
         if self.state.resets != self.resets && session != self.session {
             if self.state.entries.is_empty() {
                 self.home = true;
@@ -2270,5 +2348,24 @@ mod tests {
             ]
         );
         assert_eq!(rows[4].key, "openrouter:glm");
+    }
+
+    #[test]
+    fn finds_models_by_their_provider_name() {
+        let model = |key: &str| Row { key: key.into(), label: key.into(), ..Row::default() };
+        let rows = vec![
+            Row::header("local", "Local"),
+            model("gemma"),
+            Row::header("openrouter", "OpenRouter"),
+            model("kimi"),
+            model("glm"),
+        ];
+        let mut picker = Picker::new(PickerKind::Model, "Choose a model", rows);
+        picker.query = "openrouter".into();
+        let keys: Vec<&str> = picker.visible().iter().map(|row| row.key.as_str()).collect();
+        assert_eq!(keys, ["openrouter", "kimi", "glm"]);
+        picker.query = "gem".into();
+        let keys: Vec<&str> = picker.visible().iter().map(|row| row.key.as_str()).collect();
+        assert_eq!(keys, ["local", "gemma"]);
     }
 }

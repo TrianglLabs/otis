@@ -144,12 +144,13 @@ fn named(theme: &str) -> &'static Palette {
 }
 
 /// What the terminal draws with: its own colors, when it answers the query, and whether it takes
-/// 24-bit color.
+/// 24-bit color; and whether it is Rex, which shows what Otis is doing on its tab.
 #[derive(Clone, Copy)]
 pub struct Terminal {
     /// The terminal's background and foreground; a terminal that reports them takes the theme's.
     colors: Option<(Rgb, Rgb)>,
     truecolor: bool,
+    pub rex: bool,
 }
 
 impl Terminal {
@@ -175,25 +176,51 @@ impl Terminal {
                 .contains(&program.as_str())
             || ["kitty", "ghostty", "direct", "alacritty"].iter().any(|t| term.contains(t))
             || cfg!(windows);
-        Self { colors, truecolor }
+        Self { colors, truecolor, rex: program == "rex" }
     }
 
-    /// The sequence that gives the terminal its own colors back: set to what it reported, for
-    /// terminals without the reset, then reset, so one that follows the system's appearance does
-    /// again. Empty for a terminal Otis never painted.
+    /// The sequence that undoes what Otis set: the terminal's own colors, set to what it reported,
+    /// for terminals without the reset, then reset, so one that follows the system's appearance
+    /// does again; and in Rex, the status Otis reported. Empty for a terminal Otis never changed.
     pub fn restore(&self) -> String {
-        let Some((background, foreground)) = self.colors else {
-            return String::new();
-        };
-        format!("{}{}\x1b]111\x1b\\\x1b]110\x1b\\", osc(11, background), osc(10, foreground))
+        let mut restore = String::new();
+        if let Some((background, foreground)) = self.colors {
+            let reset = "\x1b]111\x1b\\\x1b]110\x1b\\";
+            restore = format!("{}{}{reset}", osc(11, background), osc(10, foreground));
+        }
+        if self.rex {
+            restore.push_str(&program_status("clear", None, ""));
+        }
+        restore
     }
 
     /// A terminal that reports no colors and draws in 24-bit color, for layouts that must not
     /// depend on the terminal running the tests.
     #[cfg(test)]
     pub fn fixed() -> Self {
-        Self { colors: None, truecolor: true }
+        Self { colors: None, truecolor: true, rex: false }
     }
+}
+
+/// Rex's program status report (superlogical.com/rex/docs/build/program-status): the state, why
+/// it is blocked, and one line about it. The line goes as base64, without control characters,
+/// within the 2048 bytes Rex takes.
+pub fn program_status(state: &str, kind: Option<&str>, message: &str) -> String {
+    use base64::Engine;
+    let mut report = format!("state={state}");
+    if let Some(kind) = kind {
+        report.push_str(&format!(":kind={kind}"));
+    }
+    report.push_str(":app=otis");
+    let line = message.lines().next().unwrap_or("").chars().filter(|c| !c.is_control());
+    let line = line.collect::<String>();
+    let line = line.trim();
+    let line = &line[..line.floor_char_boundary(2048)];
+    if !line.is_empty() {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(line);
+        report.push_str(&format!(":msg={encoded}"));
+    }
+    format!("\x1b]7501;{report}\x1b\\")
 }
 
 /// Sets one of the terminal's dynamic colors: 10 is its foreground, 11 its background.
@@ -341,7 +368,7 @@ mod tests {
     #[test]
     fn paints_any_theme_on_a_terminal_that_reports_its_colors() {
         let painted =
-            Terminal { colors: Some((Rgb(0, 0, 0), Rgb(255, 255, 255))), truecolor: true };
+            Terminal { colors: Some((Rgb(0, 0, 0), Rgb(255, 255, 255))), ..Terminal::fixed() };
         let pearl = Theme::new("pearl", painted);
         assert_eq!(pearl.accent, Color::Rgb(0x00, 0x66, 0xcc));
         assert_eq!(pearl.paint(), "\x1b]11;#f5f5f7\x1b\\\x1b]10;#1d1d1f\x1b\\");
@@ -371,5 +398,29 @@ mod tests {
         assert_eq!(xterm(Rgb(0, 0, 0)), 16);
         assert_eq!(xterm(Rgb(255, 0, 0)), 196);
         assert_eq!(xterm(Rgb(128, 128, 128)), 244);
+    }
+
+    #[test]
+    fn reports_program_status_as_rex_reads_it() {
+        assert_eq!(program_status("working", None, ""), "\x1b]7501;state=working:app=otis\x1b\\");
+        // "Run ls?]0;x" in base64: the injected title sequence loses the controls that would make
+        // it one, and the second line never goes.
+        assert_eq!(
+            program_status("blocked", Some("permission"), " Run ls?\x1b]0;x\x07 \nmore"),
+            "\x1b]7501;state=blocked:kind=permission:app=otis:msg=UnVuIGxzP10wO3g=\x1b\\"
+        );
+        use base64::Engine;
+        let long = program_status("done", None, &"é".repeat(2000));
+        let msg = long.split(":msg=").nth(1).unwrap().trim_end_matches("\x1b\\");
+        let decoded = base64::engine::general_purpose::STANDARD.decode(msg).unwrap();
+        assert_eq!(decoded.len(), 2048);
+        assert!(String::from_utf8(decoded).is_ok());
+    }
+
+    #[test]
+    fn clears_the_rex_status_on_the_way_out() {
+        assert_eq!(Terminal::fixed().restore(), "");
+        let rex = Terminal { rex: true, ..Terminal::fixed() };
+        assert_eq!(rex.restore(), "\x1b]7501;state=clear:app=otis\x1b\\");
     }
 }

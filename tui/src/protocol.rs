@@ -11,13 +11,16 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// The runtime: `OTIS_RUNTIME` when set, else the one a release build carries, else the
-/// TypeScript source run with Bun. `otis update` replaces this binary, not the runtime it runs.
+/// TypeScript source run with Bun. In a release, `otis update` replaces this binary, not the
+/// runtime it runs; a development build leaves the runtime to refuse an update.
 pub fn runtime_command() -> std::io::Result<Command> {
     let mut command = match std::env::var_os("OTIS_RUNTIME") {
         Some(path) => Command::new(path),
         None => bundled()?,
     };
-    if let Ok(exe) = std::env::current_exe() {
+    if cfg!(embedded_runtime)
+        && let Ok(exe) = std::env::current_exe()
+    {
         command.env("OTIS_UPDATE_TARGET", exe);
     }
     Ok(command)
