@@ -151,6 +151,8 @@ pub fn render(entries: &[Entry], look: &Look, active: bool) -> Vec<Line<'static>
                     lines.extend(preview.into_iter().skip(skip));
                 }
             }
+            // Finished thinking collapses to its summary row, as the desktop's does; its trace
+            // showed only while it ran.
             Kind::Reasoning => {
                 let label = match entry.duration_ms {
                     Some(ms) => format!("Thought for {}", elapsed(ms)),
@@ -158,10 +160,6 @@ pub fn render(entries: &[Entry], look: &Look, active: bool) -> Vec<Line<'static>
                 };
                 let dim = Style::new().fg(theme.dim).add_modifier(Modifier::ITALIC);
                 lines.push(Line::from(vec![margin(), Span::styled(label, dim)]));
-                let spans =
-                    [Span::styled(entry.text.trim().to_string(), Style::new().fg(theme.faint))];
-                let bar = [margin(), Span::styled("│ ", Style::new().fg(theme.hairline))];
-                lines.extend(wrap(&spans, look.width.saturating_sub(MARGIN), &bar, &bar));
             }
             Kind::Notice => {
                 let (mark, color) = match entry.network.as_deref() {
@@ -498,14 +496,20 @@ mod tests {
     }
 
     #[test]
-    fn hides_finished_thinking_unless_traces_show() {
+    fn collapses_finished_thinking_and_hides_it_unless_traces_show() {
         let theme = Theme::new("default", Terminal::fixed());
         let thought =
             Entry { duration_ms: Some(4200.0), ..entry(1, Kind::Reasoning, "Thinking", "hmm") };
         let hidden = Look { theme: &theme, width: 60, thinking_visible: false, frame: 0 };
         assert!(render(std::slice::from_ref(&thought), &hidden, false).is_empty());
         let shown = Look { thinking_visible: true, ..hidden };
-        assert_eq!(plain(&render(&[thought], &shown, false))[..2], ["  Thought for 4s", "  │ hmm"]);
+        assert_eq!(
+            plain(&render(std::slice::from_ref(&thought), &shown, false)),
+            ["  Thought for 4s", ""]
+        );
+        // While it runs, the freshest lines of the trace show under the status.
+        let live = Entry { streaming: true, ..thought };
+        assert_eq!(plain(&render(&[live], &shown, true))[1], "    hmm");
     }
 
     #[test]

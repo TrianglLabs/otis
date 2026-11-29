@@ -189,7 +189,7 @@ impl Terminal {
             restore = format!("{}{}{reset}", osc(11, background), osc(10, foreground));
         }
         if self.rex {
-            restore.push_str(&program_status("clear", None, ""));
+            restore.push_str(&program_status("clear", ""));
         }
         restore
     }
@@ -202,25 +202,20 @@ impl Terminal {
     }
 }
 
-/// Rex's program status report (superlogical.com/rex/docs/build/program-status): the state, why
-/// it is blocked, and one line about it. The line goes as base64, without control characters,
-/// within the 2048 bytes Rex takes.
-pub fn program_status(state: &str, kind: Option<&str>, message: &str) -> String {
+/// Rex's program status report (superlogical.com/rex/docs/build/program-status): the state, with
+/// why it is blocked as `blocked:kind=<why>`, and the message's first line. The line goes as
+/// base64, without control characters, within the 2048 bytes Rex takes.
+pub fn program_status(state: &str, message: &str) -> String {
     use base64::Engine;
-    let mut report = format!("state={state}");
-    if let Some(kind) = kind {
-        report.push_str(&format!(":kind={kind}"));
-    }
-    report.push_str(":app=otis");
-    let line = message.lines().next().unwrap_or("").chars().filter(|c| !c.is_control());
-    let line = line.collect::<String>();
+    let line = message.trim_start().lines().next().unwrap_or("");
+    let line: String = line.chars().filter(|c| !c.is_control()).collect();
     let line = line.trim();
     let line = &line[..line.floor_char_boundary(2048)];
-    if !line.is_empty() {
-        let encoded = base64::engine::general_purpose::STANDARD.encode(line);
-        report.push_str(&format!(":msg={encoded}"));
-    }
-    format!("\x1b]7501;{report}\x1b\\")
+    let msg = match line {
+        "" => String::new(),
+        line => format!(":msg={}", base64::engine::general_purpose::STANDARD.encode(line)),
+    };
+    format!("\x1b]7501;state={state}:app=otis{msg}\x1b\\")
 }
 
 /// Sets one of the terminal's dynamic colors: 10 is its foreground, 11 its background.
@@ -402,15 +397,20 @@ mod tests {
 
     #[test]
     fn reports_program_status_as_rex_reads_it() {
-        assert_eq!(program_status("working", None, ""), "\x1b]7501;state=working:app=otis\x1b\\");
+        assert_eq!(program_status("working", ""), "\x1b]7501;state=working:app=otis\x1b\\");
         // "Run ls?]0;x" in base64: the injected title sequence loses the controls that would make
         // it one, and the second line never goes.
         assert_eq!(
-            program_status("blocked", Some("permission"), " Run ls?\x1b]0;x\x07 \nmore"),
+            program_status("blocked:kind=permission", " Run ls?\x1b]0;x\x07 \nmore"),
             "\x1b]7501;state=blocked:kind=permission:app=otis:msg=UnVuIGxzP10wO3g=\x1b\\"
         );
+        // An answer that opens on blank lines still reports its first words.
+        assert_eq!(
+            program_status("done", "\n\nHi"),
+            "\x1b]7501;state=done:app=otis:msg=SGk=\x1b\\"
+        );
         use base64::Engine;
-        let long = program_status("done", None, &"é".repeat(2000));
+        let long = program_status("done", &"é".repeat(2000));
         let msg = long.split(":msg=").nth(1).unwrap().trim_end_matches("\x1b\\");
         let decoded = base64::engine::general_purpose::STANDARD.decode(msg).unwrap();
         assert_eq!(decoded.len(), 2048);

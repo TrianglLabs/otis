@@ -296,10 +296,8 @@ pub struct App {
     notice: Option<(String, bool)>,
     frame: usize,
     turn_started: Option<Instant>,
-    /// Esc stopped the turn running, which ends it idle rather than done.
-    stopped: bool,
-    /// How the last turn ended for Rex, with a line about it: idle, done, or error.
-    outcome: (&'static str, String),
+    /// How the last turn ended, as reported to Rex: idle, done, or error, with a line about it.
+    outcome: String,
     /// The status last reported to Rex.
     reported: String,
     quit_armed: Option<Instant>,
@@ -340,8 +338,7 @@ impl App {
             notice: None,
             frame: 0,
             turn_started: None,
-            stopped: false,
-            outcome: ("idle", String::new()),
+            outcome: program_status("idle", ""),
             reported: String::new(),
             quit_armed: None,
             focused: true,
@@ -434,11 +431,16 @@ impl App {
                     (Err(reason), _) => self.tell(reason, true),
                 }
             }
+            // Another session taking the screen ends none of its turns: one running goes on
+            // behind it.
             Incoming::Event(event) => {
-                let was_busy = self.state.status.busy;
+                let (was_busy, resets) = (self.state.status.busy, self.state.resets);
                 let asked = self.state.status.permission.as_ref().map(|p| p.id);
                 self.state.apply(event);
-                self.after_change(was_busy, asked);
+                if self.state.resets != resets {
+                    self.outcome = program_status("idle", "");
+                }
+                self.after_change(was_busy && self.state.resets == resets, asked);
             }
             Incoming::Notify => self.bell(),
             Incoming::Exited(stderr) if !self.done => {
@@ -471,13 +473,12 @@ impl App {
             // the skills again when it next opens.
             Reply::Op => self.skills = None,
             // A draft typed since waits; the refused one comes back only to an empty composer.
-            Reply::Prompt { draft, mut attachments } if accepted == Some(false) => {
+            Reply::Prompt { draft, attachments } if accepted == Some(false) => {
                 self.tell(reason, true);
                 if self.composer.is_empty() {
                     self.composer.set(&draft);
                 }
-                attachments.append(&mut self.attachments);
-                self.attachments = attachments;
+                self.attachments.splice(0..0, attachments);
             }
             Reply::Prompt { .. } => {}
             // The model picker closes once the chosen model is the one in use.
@@ -707,27 +708,24 @@ impl App {
         }
         if status.busy && !was_busy {
             self.turn_started = Some(Instant::now());
-            self.stopped = false;
         }
-        // A turn ends in its last answer, which a failure leaves as `Error: <reason>`.
+        // A turn ends in its last answer, which the runtime leaves as `Error: <reason>` for a
+        // failure and `_Interrupted._` for a stop, from whichever window it came.
         if was_busy && !status.busy {
-            let turn = self.state.entries.iter().rev().take_while(|e| !e.by_user());
-            let mut answers = turn.filter(|e| e.kind == Kind::Message).map(|e| e.text.as_str());
-            let answer = answers.next().unwrap_or("");
+            let mut turn = self.state.entries.iter().rev().take_while(|e| !e.by_user());
+            let answer = turn.find(|e| e.kind == Kind::Message).map_or("", |e| e.text.as_str());
             self.outcome = match answer.strip_prefix("Error: ") {
-                _ if self.stopped => ("idle", String::new()),
-                Some(reason) => ("error", reason.to_string()),
-                None => ("done", answer.to_string()),
+                _ if answer == "_Interrupted._" => program_status("idle", ""),
+                Some(reason) => program_status("error", reason),
+                None => program_status("done", answer),
             };
         }
         // Rex shows on the tab what Otis is doing; it hears only of a change.
         if self.terminal.rex {
             let report = match &status.permission {
-                Some(permission) => {
-                    program_status("blocked", Some("permission"), &permission.label)
-                }
-                None if status.busy => program_status("working", None, ""),
-                None => program_status(self.outcome.0, None, &self.outcome.1),
+                Some(permission) => program_status("blocked:kind=permission", &permission.label),
+                None if status.busy => program_status("working", ""),
+                None => self.outcome.clone(),
             };
             if report != self.reported {
                 print!("{report}");
@@ -818,7 +816,6 @@ impl App {
                 return;
             }
             if self.state.status.busy {
-                self.stopped = true;
                 self.op("stop", vec![]);
             }
             match self.quit_armed {
@@ -857,10 +854,7 @@ impl App {
                 self.op("setPermissionMode", vec![json!(if auto { "ask" } else { "auto" })]);
             }
             KeyCode::Esc if chosen.is_some() => self.menu_dismissed = true,
-            KeyCode::Esc if self.state.status.busy => {
-                self.stopped = true;
-                self.op("stop", vec![]);
-            }
+            KeyCode::Esc if self.state.status.busy => self.op("stop", vec![]),
             KeyCode::Up if chosen.is_some() => self.menu_index = self.menu_index.saturating_sub(1),
             KeyCode::Down if chosen.is_some() => {
                 self.menu_index = (self.menu_index + 1).min(menu.len() - 1)
@@ -1171,8 +1165,8 @@ impl App {
                 self.tell("Choose a model first.", true);
                 return self.open_models();
             }
-            let inputs: Vec<Value> = self
-                .attachments
+            let attachments = std::mem::take(&mut self.attachments);
+            let inputs: Vec<Value> = attachments
                 .iter()
                 .map(|a| {
                     let bytes = protocol::bytes(&a.bytes);
@@ -1181,11 +1175,8 @@ impl App {
                 .collect();
             let prompt = if queue { argument } else { text.as_str() };
             let args = vec![json!(prompt), json!(inputs), json!(queue)];
-            let reply = Reply::Prompt {
-                draft: self.composer.take(),
-                attachments: std::mem::take(&mut self.attachments),
-            };
-            return self.call("sendPrompt", args, reply);
+            let draft = self.composer.take();
+            return self.call("sendPrompt", args, Reply::Prompt { draft, attachments });
         }
         self.composer.take();
         let status = &self.state.status;
