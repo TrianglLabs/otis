@@ -12,7 +12,8 @@ async function rpc() {
   const home = await otisHome("otis-rpc-")
   const cwd = join(home, "workspace")
   await mkdir(cwd, { recursive: true })
-  const child = spawn(process.execPath, [join(process.cwd(), "src/cli/index.ts"), "rpc"], {
+  // The runtime's TypeScript runs on Bun, which test workers on Node are not.
+  const child = spawn("bun", [join(process.cwd(), "src/cli/index.ts"), "rpc"], {
     cwd,
     env: { ...process.env, OTIS_HOME: home, XDG_STATE_HOME: home, OTIS_VERSION: "9.9.9" },
     stdio: ["pipe", "pipe", "ignore"],

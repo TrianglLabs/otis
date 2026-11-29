@@ -25,6 +25,7 @@ import {
 } from "../../../../tools/activity.js"
 import { ArtifactCard } from "../../components/ArtifactCard.js"
 import { Icon } from "../../components/Icon.js"
+import { formatElapsed } from "../../format.js"
 import { useI18n } from "../../i18n/index.js"
 import type { MessageKey } from "../../i18n/messages/en.js"
 import { useDesktop } from "../../runtime.js"
@@ -189,12 +190,12 @@ export function ToolCard({
 }
 
 /**
- * The row for a run of consecutive tool activity. While the run is live the label is keyed by the
- * latest action, so each new action replaces it with a short rise-and-fade (see
- * activity-status-in) — a burst reads as one status line in motion instead of a stack of cards.
- * Once settled the row sums up what the run did. It never renders its actions itself: expanding
- * flattens them into the virtualized transcript (see flattenExpandedRuns), keeping long runs
- * windowed.
+ * The row for a run of consecutive activity: tool calls and the thinking between them. While the
+ * run is live and a tool its latest step, the label is keyed by it, so each new action replaces
+ * it with a short rise-and-fade (see activity-status-in) — a burst reads as one status line in
+ * motion instead of a stack of cards. Otherwise the row sums up what the run did. It never
+ * renders its steps itself: expanding flattens them into the virtualized transcript (see
+ * flattenExpandedRuns), keeping long runs windowed.
  */
 export function ToolRunCard({
   run,
@@ -208,32 +209,40 @@ export function ToolRunCard({
   onExpandedChange: (id: number, expanded: boolean) => void
 }) {
   const { t } = useI18n()
-  const latest = run.entries[run.entries.length - 1]
-  // What a finished run did, kind by kind in the order they first happened, the edits followed
-  // by the lines they changed.
+  const tools = run.entries.filter((entry) => entry.kind === "tool")
+  const latest = tools[tools.length - 1]
+  // Live, the row names the action in progress; after a thought it sums up until the next one.
+  const live = active && run.entries[run.entries.length - 1] === latest
+  // What a finished run did, kind by kind in the order they first happened, with the time it spent
+  // thinking and the lines its edits changed.
   const counts = new Map<MessageKey, number>()
   const lines = { added: 0, removed: 0 }
+  // A thought without a duration (an old session's) reads as plain "Thought", as on its own row.
+  let thought: number | undefined
   for (const entry of run.entries) {
-    const key = RUN_COUNTS[entry.activityKind ?? "shell"]
+    const key =
+      entry.kind === "reasoning" ? "transcript.thought" : RUN_COUNTS[entry.activityKind ?? "shell"]
     counts.set(key, (counts.get(key) ?? 0) + 1)
+    if (entry.kind === "reasoning" && entry.durationMs !== undefined)
+      thought = (thought ?? 0) + entry.durationMs
     if (entry.diff === undefined) continue
     const { added, removed } = countDiffLines(entry.diff)
     lines.added += added
     lines.removed += removed
   }
   return (
-    <div className={`toolCard toolRun${active ? " toolCard-active" : ""}`}>
+    <div className={`toolCard toolRun${live ? " toolCard-active" : ""}`}>
       <button
         type="button"
         className="toolCard-header toolRun-header"
         onClick={() => onExpandedChange(run.id, !expanded)}
         aria-expanded={expanded}
-        aria-label={t("transcript.toolActions", { count: run.entries.length, latest: latest.text })}
+        aria-label={t("transcript.toolActions", { count: tools.length, latest: latest.text })}
       >
-        <span className="toolCard-icon toolRun-icon" key={active ? `icon-${latest.id}` : "settled"}>
-          <Icon icon={active ? KIND_ICONS[latest.activityKind ?? "shell"] : ListChecks} size={13} />
+        <span className="toolCard-icon toolRun-icon" key={live ? `icon-${latest.id}` : "settled"}>
+          <Icon icon={live ? KIND_ICONS[latest.activityKind ?? "shell"] : ListChecks} size={13} />
         </span>
-        {active ? (
+        {live ? (
           <ActivityText
             key={latest.id}
             entry={latest}
@@ -250,7 +259,11 @@ export function ToolRunCard({
                     ·
                   </span>
                 ) : null}
-                {t(key, { count })}
+                {key !== "transcript.thought"
+                  ? t(key, { count })
+                  : thought === undefined
+                    ? t(key)
+                    : t("transcript.thoughtFor", { duration: formatElapsed(thought) })}
                 {key === "toolRun.changes" && lines.added + lines.removed > 0 ? (
                   <span className="headerDiff">
                     <span className="headerDiff-add">+{lines.added}</span>

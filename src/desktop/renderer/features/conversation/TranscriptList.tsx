@@ -33,8 +33,9 @@ import { parseDiffDisplay, shownArtifact, ToolRunCard } from "./ToolCard.js"
 import { isAtBottom, useTranscriptScroll } from "./useTranscriptScroll.js"
 
 /**
- * A condensed run of consecutive tool activity. The run id is its first entry's id, which stays
- * stable as the run grows, so expansion state and list keys survive new activity.
+ * A condensed run of consecutive activity: tool calls and the thinking between them. The run id is
+ * its first tool call's id, which stays stable as the run grows and whether thinking shows, so
+ * expansion state and list keys survive new activity.
  */
 export type ToolRun = { kind: "toolRun"; id: number; entries: TranscriptEntry[] }
 type TranscriptItem = TranscriptEntry | ToolRun
@@ -57,24 +58,27 @@ function visibleEntries(entries: TranscriptEntry[], thinkingVisible: boolean): T
 
 /**
  * A ready Canvas artifact stands on its own as its card; every other tool entry, edits included,
- * is activity that condenses into a run.
+ * is activity that condenses into a run, and so is finished thinking. Thinking still streaming
+ * keeps its own row with its live preview, and joins the run once it ends.
  */
 function isActivity(entry: TranscriptEntry): boolean {
+  if (entry.kind === "reasoning") return !entry.streaming
   return entry.kind === "tool" && !shownArtifact(entry)
 }
 
 /**
- * Consecutive tool cards collapse into one run row: the reads, searches, edits and commands
- * between two of Otis's messages become one line that sums them up, edits with their lines
- * changed, so a session of many changes stays readable. Opening the run lists every action, an
- * edit's patch a click away, and the Changes tab keeps every patch of the session. Single tools
- * render as they always have.
+ * Consecutive activity collapses into one run row: the thinking, reads, searches, edits and
+ * commands between two of Otis's messages become one line that sums them up, edits with their
+ * lines changed, so a session of many steps stays readable. Opening the run lists every step, an
+ * edit's patch or a thought a click away, and the Changes tab keeps every patch of the session. A
+ * single step, or thinking with no tool call beside it, renders as it always has.
  */
 function groupToolRuns(entries: TranscriptEntry[]): TranscriptItem[] {
   const items: TranscriptItem[] = []
   let run: TranscriptEntry[] = []
   const flush = () => {
-    if (run.length >= 2) items.push({ kind: "toolRun", id: run[0].id, entries: run })
+    const tool = run.find((entry) => entry.kind === "tool")
+    if (run.length >= 2 && tool) items.push({ kind: "toolRun", id: tool.id, entries: run })
     else items.push(...run)
     run = []
   }
@@ -129,8 +133,8 @@ function Header() {
   return <div className="transcriptHeader" />
 }
 const components = { List, Header, Footer }
-// A run's id is its first entry's id; when the run is expanded, that entry follows the run's row as
-// its own item — so run rows key with a prefix to never collide with entry rows.
+// A run's id is its first tool call's id; when the run is expanded, that entry follows the run's
+// row as its own item — so run rows key with a prefix to never collide with entry rows.
 const itemKey = (_index: number, item: TranscriptItem) =>
   item.kind === "toolRun" ? `run-${item.id}` : item.id
 const initialPosition = { index: "LAST", align: "end" } as const
@@ -296,25 +300,28 @@ export const TranscriptList = memo(function TranscriptList({
   const scroll = useTranscriptScroll()
   // Disclosure state belongs to the transcript, so scrolling a row out of the viewport doesn't
   // collapse it. Opening one is reading, not following: the rows unfold under a header that
-  // stays put instead of the tail pulling the view down.
+  // stays put instead of the tail pulling the view down. Runs open apart from entries, since a
+  // run's id is one of its entries'.
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
-  const setEntryExpanded = useCallback(
-    (id: number, open: boolean) => {
-      if (open) scroll.pauseFollowing()
-      setExpanded((previous) => {
-        const next = new Set(previous)
-        if (open) next.add(id)
-        else next.delete(id)
-        return next
-      })
-    },
+  const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<number>>(() => new Set())
+  const [setEntryExpanded, setRunExpanded] = useMemo(
+    () =>
+      [setExpanded, setExpandedRuns].map((set) => (id: number, open: boolean) => {
+        if (open) scroll.pauseFollowing()
+        set((previous) => {
+          const next = new Set(previous)
+          if (open) next.add(id)
+          else next.delete(id)
+          return next
+        })
+      }),
     [scroll.pauseFollowing],
   )
   // Expanded runs flatten into ordinary rows, so a long run stays windowed like the rest of the
   // transcript.
   const { items, expandedEntries } = useMemo(
-    () => flattenExpandedRuns(groupToolRuns(visible), expanded),
-    [visible, expanded],
+    () => flattenExpandedRuns(groupToolRuns(visible), expandedRuns),
+    [visible, expandedRuns],
   )
   const context = useMemo(() => ({ footer }), [footer])
 
@@ -718,8 +725,8 @@ export const TranscriptList = memo(function TranscriptList({
           <ToolRunCard
             run={item}
             active={busy && index === items.length - 1}
-            expanded={expanded.has(item.id)}
-            onExpandedChange={setEntryExpanded}
+            expanded={expandedRuns.has(item.id)}
+            onExpandedChange={setRunExpanded}
           />
         </div>
       ) : (
@@ -822,8 +829,10 @@ export const TranscriptList = memo(function TranscriptList({
       items,
       thinkingVisible,
       expanded,
+      expandedRuns,
       expandedEntries,
       setEntryExpanded,
+      setRunExpanded,
       current,
       onBranch,
       runtime,
