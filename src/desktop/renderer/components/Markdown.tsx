@@ -73,15 +73,58 @@ export const Markdown = memo(function Markdown({
   streaming?: boolean
   document?: DocumentSource
 }) {
-  // A streaming message would parse whole on every token. The blocks before its last paragraph
-  // break are final, so they keep their tree and only the open tail parses again.
-  const settled = streaming ? settledBlocksEnd(text) : 0
+  // A streaming message would parse whole on every token. Its finished top-level blocks are final,
+  // so each keeps its tree under the offset it starts at, in one list so the tail keeps its own
+  // as it settles, and only the tail parses again. A block starts after a blank line outside code
+  // and display math, at a line the block above cannot continue: an indented line may continue a
+  // list item or code, and a list item a list; the line still being written waits while it may yet
+  // become one. A footnote or link definition joins its block to all before it, so their
+  // references resolve; that block then renders without the word fade it already played. When
+  // the message ends it renders whole.
+  const starts = [0]
+  const lines = streaming ? text.split("\n") : []
+  const item = /^ {0,3}([-*+]|\d{1,9}[.)])(\s|$)/
+  let fence = ""
+  let math = false
+  let blank = false
+  let list = false
+  let joined = false
+  let at = 0
+  for (const [index, line] of lines.entries()) {
+    const unindented = /^\S/.test(line)
+    const open = !!fence || math
+    const continues = list && (index === lines.length - 1 ? /^[-*+\d]/ : item).test(line)
+    if (!open && blank && unindented && !continues) starts.push(at)
+    if (!open && (unindented || item.test(line))) list = item.test(line) || (list && !blank)
+    if (!open && /^\[[^\]]+\]:/.test(line)) {
+      starts.length = 1
+      joined = true
+    }
+    // A fence closes on its own character, at least as long, with nothing after it; a backtick
+    // fence's info has no backtick, so a line opening on inline code opens none.
+    const marker = /^ {0,3}(`{3,}(?!.*`)|~{3,})(.*)/.exec(line)
+    if (marker && !open) fence = marker[1]
+    else if (marker && fence && marker[1].startsWith(fence) && !marker[2].trim()) fence = ""
+    else if (!fence && (math || /^ {0,3}(\$\$|\\\[)/.test(line))) {
+      // TeX's line break `\\` is no `\[`, as in `\\[4pt]`.
+      const toggles = line.match(/\\\\|\$\$|\\[[\]]/g)?.filter((match) => match !== "\\\\")
+      math = math !== ((toggles?.length ?? 0) % 2 === 1)
+    }
+    blank = !line.trim()
+    at += line.length + 1
+  }
   return (
     <DocumentContext.Provider value={document}>
       <CardsContext.Provider value={!streaming}>
         <div className="md">
-          {settled > 0 ? <Blocks text={text.slice(0, settled)} document={!!document} /> : null}
-          <Blocks text={text.slice(settled)} streaming={streaming} document={!!document} />
+          {starts.map((start, index) => (
+            <Blocks
+              key={start}
+              text={text.slice(start, starts[index + 1])}
+              streaming={streaming && index === starts.length - 1 && (index > 0 || !joined)}
+              document={!!document}
+            />
+          ))}
         </div>
       </CardsContext.Provider>
     </DocumentContext.Provider>
@@ -262,15 +305,6 @@ function trimCodeNewline() {
     }
   }
   return visit
-}
-
-/** The end of the last paragraph break outside a fenced code block, or 0. */
-function settledBlocksEnd(text: string) {
-  for (let end = text.lastIndexOf("\n\n"); end > 0; end = text.lastIndexOf("\n\n", end - 1)) {
-    const fences = text.slice(0, end).match(/^ {0,3}(```|~~~)/gm)?.length ?? 0
-    if (fences % 2 === 0) return end + 2
-  }
-  return 0
 }
 
 function CodeBlock({ children }: { children?: React.ReactNode }) {

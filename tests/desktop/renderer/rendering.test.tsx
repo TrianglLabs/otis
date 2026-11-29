@@ -242,6 +242,26 @@ describe("stable message rendering", () => {
     view.rerender(card(true))
     expect(view.container.querySelector(".toolCard-verb")?.textContent).toBe("Running")
     expect(view.container.querySelector(".toolCard-subject")?.textContent).toBe("bun test")
+
+    // Thinking between the actions leads the summary with the time it took; after a thought, a
+    // live run sums up rather than naming an action that already ended.
+    const thought = (id: number, durationMs?: number) => ({
+      id,
+      kind: "reasoning" as const,
+      speaker: "Thinking" as const,
+      text: "considering",
+      durationMs,
+    })
+    run.entries = [thought(0, 1200), ...run.entries.slice(0, 2), thought(5, 2400)] as never
+    view.rerender(card(true))
+    expect(
+      [...view.container.querySelectorAll(".toolRun-part")].map((part) => part.textContent),
+    ).toEqual(["Thought for 4s", "·2 files read"])
+    expect(view.container.querySelector(".toolCard-verb")).toBeNull()
+    expect(view.getByRole("button", { name: "2 tool actions, latest: read: b.ts" })).toBeTruthy()
+    run.entries = [thought(0), ...run.entries.slice(1, 3)] as never
+    view.rerender(card(false))
+    expect(view.container.querySelector(".toolRun-part")?.textContent).toBe("Thought")
   })
 
   it("keeps a pending artifact revision in the ordinary tool activity", async () => {
@@ -512,22 +532,70 @@ describe("stable message rendering", () => {
     expect(missing.getAttribute("title")).toContain("outside the workspace")
   })
 
-  it("keeps settled paragraphs' elements while a message streams, then renders it whole", () => {
+  it("keeps settled blocks' elements while a message streams, never splitting one", () => {
     const view = render(<Markdown text={"First **bold** paragraph.\n\nSecond"} streaming />)
     const first = view.container.querySelector("p")
     view.rerender(<Markdown text={"First **bold** paragraph.\n\nSecond one grows"} streaming />)
     expect(view.container.querySelector("p")).toBe(first)
     expect(view.container.querySelectorAll("p")).toHaveLength(2)
+    // The tail turning into a list leaves the settled paragraph's element alone.
+    view.rerender(<Markdown text={"First **bold** paragraph.\n\n- a list now"} streaming />)
+    expect(view.container.querySelector("p")).toBe(first)
+    expect(view.container.querySelectorAll("li")).toHaveLength(1)
 
     const fenced = "```ts\nconst a = 1\n\nconst b = 2\n```\n\nAfter"
     view.rerender(<Markdown text={fenced} streaming />)
     expect(view.container.querySelectorAll(".codeBlock")).toHaveLength(1)
     expect(view.container.querySelector("code")?.textContent).toBe("const a = 1\n\nconst b = 2")
 
-    view.rerender(<Markdown text={"- one\n\n- two"} streaming />)
-    expect(view.container.querySelectorAll("ul")).toHaveLength(2)
-    view.rerender(<Markdown text={"- one\n\n- two"} />)
+    // A loose list and a list item's second paragraph stay whole as they stream.
+    view.rerender(<Markdown text={"- one\n\n- two\n\n  more of two\n\nAfter"} streaming />)
     expect(view.container.querySelectorAll("ul")).toHaveLength(1)
+    expect(view.container.querySelectorAll("li")[1]?.textContent).toContain("more of two")
+    // A line still being written that may yet become the list's next item waits for it.
+    view.rerender(<Markdown text={"1. one\n\n2"} streaming />)
+    view.rerender(<Markdown text={"1. one\n\n2. two"} streaming />)
+    expect(view.container.querySelectorAll("ol")).toHaveLength(1)
+    expect(view.container.querySelectorAll("li")).toHaveLength(2)
+    view.unmount()
+
+    // The streaming tail settling keeps its element: a code block is the same node after it.
+    const code = "Intro\n\n```ts\nconst a = 1\n```"
+    const stream = render(<Markdown text={code} streaming />)
+    const block = stream.container.querySelector(".codeBlock")
+    stream.rerender(<Markdown text={`${code}\n\nNext`} streaming />)
+    expect(stream.container.querySelector(".codeBlock")).toBe(block)
+    // Display math and a fence hold across blank lines and closers of another kind.
+    stream.rerender(<Markdown text={"$$\na\n\nb\n$$\n\nAfter"} streaming />)
+    expect(stream.container.querySelectorAll(".katex-display")).toHaveLength(1)
+    stream.rerender(
+      <Markdown text={"````md\n```js\nx\n```\n\nstill code\n````\n\nAfter"} streaming />,
+    )
+    expect(stream.container.querySelectorAll(".codeBlock")).toHaveLength(1)
+    expect(stream.container.querySelector("code")?.textContent).toContain("still code")
+    // A footnote's definition resolves its reference while the message still streams, and the
+    // blocks it joins do not fade in a second time.
+    stream.rerender(<Markdown text={"Claim[^1].\n\n[^1]: Source.\n\nMore"} streaming />)
+    expect(stream.container.textContent).not.toContain("[^1]")
+    stream.rerender(<Markdown text={"Claim[^1] here.\n\n[^1]: Sou"} streaming />)
+    expect(stream.container.querySelectorAll(".streamWord")).toHaveLength(0)
+    // TeX's `\\[4pt]` line break in display math closes nothing, so later blocks still settle:
+    // only the tail's words fade in.
+    stream.rerender(
+      <Markdown
+        text={"$$\n\\begin{aligned}a\\\\[4pt]b\\end{aligned}\n$$\n\nAfter\n\nTail"}
+        streaming
+      />,
+    )
+    expect([...stream.container.querySelectorAll(".streamWord")].map((w) => w.textContent)).toEqual(
+      ["Tail"],
+    )
+    // A line opening on inline code opens no fence, and a list's indented first item keeps its
+    // later items in the same list.
+    stream.rerender(<Markdown text={"```x``` inline.\n\n```\na\n\nb\n```\n\nAfter"} streaming />)
+    expect(stream.container.querySelectorAll(".codeBlock")).toHaveLength(1)
+    stream.rerender(<Markdown text={" - a\n\n- b\n\nAfter"} streaming />)
+    expect(stream.container.querySelectorAll("ul")).toHaveLength(1)
   })
 
   it("preserves code/table elements, selection, horizontal scroll, and copy state while text grows", async () => {

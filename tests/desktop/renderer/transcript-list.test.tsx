@@ -480,6 +480,36 @@ describe("tool runs", () => {
     expect(rows(renderList([a, b, c]).container)).toEqual([`run:${a.id}`])
   })
 
+  it("folds the thinking between tool calls into their run, a live thought joining once it ends", () => {
+    const edit = tool({ diff: "@@ -1 +1 @@\n-old\n+new" })
+    const steps = [reasoning(), edit, reasoning(), tool(), reasoning(), tool()]
+    const view = renderList(steps, true)
+    // Keyed by its first tool call, the run keeps its id whether or not thinking shows.
+    expect(rows(view.container)).toEqual([`run:${edit.id}`])
+    fireEvent.click(view.container.querySelector(".toolRun-header") as HTMLElement)
+    expect(rows(view.container)).toEqual([`run:${edit.id}`, ...steps.map((s) => String(s.id))])
+    // The run shares the edit's id, but opening it leaves the edit's patch and the thoughts folded.
+    for (const step of [steps[0], edit]) {
+      const toggle = view.container.querySelector(`[data-entry-id="${step.id}"] [aria-expanded]`)
+      expect(toggle?.getAttribute("aria-expanded")).toBe("false")
+    }
+    fireEvent.click(view.container.querySelector(".toolRun-header") as HTMLElement)
+    expect(rows(renderList(steps).container)).toEqual([`run:${edit.id}`])
+
+    const live = reasoning({ streaming: true })
+    view.rerender([...steps, live])
+    expect(rows(view.container)).toEqual([`run:${edit.id}`, String(live.id)])
+    view.rerender([...steps, { ...live, streaming: false }])
+    expect(rows(view.container)).toEqual([`run:${edit.id}`])
+  })
+
+  it("leaves thinking with no tool call beside it as it is", () => {
+    const [first, second] = [reasoning(), reasoning()]
+    expect(rows(renderList([first, second], true).container)).toEqual(
+      [first, second].map((item) => String(item.id)),
+    )
+  })
+
   it("keeps a single tool entry standalone", () => {
     const only = tool()
     expect(rows(renderList([only]).container)).toEqual([String(only.id)])
