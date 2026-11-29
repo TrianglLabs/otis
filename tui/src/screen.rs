@@ -46,8 +46,10 @@ impl Screen {
         let skip = live.len().saturating_sub(rows as usize);
         let live = &live[skip..];
         let cursor = cursor.and_then(|(x, y)| Some((x, y.checked_sub(skip as u16)?)));
+        // An unchanged frame draws nothing, but still flushes what the app printed itself: the
+        // bell, the clipboard, the colors, the status for Rex.
         if scroll.is_empty() && live == self.frame && cursor == self.shown {
-            return Ok(());
+            return self.out.flush();
         }
         queue!(self.out, BeginSynchronizedUpdate, Hide)?;
         if self.cursor.0 > 0 {

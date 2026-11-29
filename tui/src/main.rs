@@ -104,12 +104,13 @@ fn run() -> std::io::Result<Option<String>> {
         let flags = KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES;
         execute!(out, PushKeyboardEnhancementFlags(flags))?;
     }
-    // The terminal's own colors and keys come back however Otis ends, a panic included.
-    let colors = terminal.restore();
-    let hook_colors = colors.clone();
+    // The terminal's own colors and keys come back however Otis ends, a panic included, and Rex
+    // forgets the status Otis reported.
+    let restore = terminal.restore();
+    let hook_restore = restore.clone();
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        leave(&hook_colors, enhanced);
+        leave(&hook_restore, enhanced);
         previous(info);
     }));
     std::thread::spawn(move || {
@@ -152,7 +153,7 @@ fn run() -> std::io::Result<Option<String>> {
     };
     // What the turn in progress showed stays in the scrollback.
     let closed = app.draw(true);
-    leave(&colors, enhanced);
+    leave(&restore, enhanced);
     let exited = app.exited.take();
     app.shutdown();
     outcome.and(closed).map(|()| exited)
@@ -165,9 +166,9 @@ fn deliver(app: &mut App, message: Message) {
     }
 }
 
-fn leave(colors: &str, enhanced: bool) {
+fn leave(restore: &str, enhanced: bool) {
     let mut out = std::io::stdout();
-    let _ = out.write_all(colors.as_bytes());
+    let _ = out.write_all(restore.as_bytes());
     if enhanced {
         let _ = execute!(out, PopKeyboardEnhancementFlags);
     }
