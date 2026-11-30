@@ -226,6 +226,8 @@ export class Conversation {
   #idleWaiters: (() => void)[] = []
   readonly #queued: QueuedPrompt[] = []
   readonly #listeners = new Set<(event: ConversationEvent) => void>()
+  /** Parallel's server-issued session id for the active session, reused across its turns. */
+  #webSession: { for: JsonlSession; id?: string } | undefined
   /** What the active turn is doing; idle between turns. */
   phase: TurnPhase = "idle"
   /** Generation speed of the latest model request; null until the current turn streams. */
@@ -540,6 +542,7 @@ export class Conversation {
         let result: Exclude<ConversationTurnResult, { status: "incomplete" }>
         // Whether the turn changed anything: until it does, it can run again elsewhere.
         let changed = false
+        if (this.#webSession?.for !== session) this.#webSession = { for: session }
         const attempt = (serving: Serving) =>
           executeTurn({
             input: admission.message,
@@ -562,7 +565,7 @@ export class Conversation {
               client: serving.client,
               webClient: this.options.webClient,
               webClientModel: serving.client.model,
-              webSession: { id: session.id },
+              webSession: this.#webSession,
               sessionId: session.id,
               cwd: this.options.cwd,
               routines: this.options.routines(),
