@@ -599,6 +599,31 @@ describe("Conversation speed", () => {
     expect(speeds[2]).toEqual({ exact: true, prefillMs: 300, tokensPerSecond: 65 })
     expect(conversation.speed).toEqual(speeds[2])
   })
+
+  it("reuses Parallel's server-issued session id across turns of one session and resets for a new one", async () => {
+    const { conversation, sessions } = await setup()
+    const seen: (string | undefined)[] = []
+    mocks.executeTurn.mockImplementation(
+      async (options: TurnRunnerOptions): Promise<TurnResult> => {
+        seen.push(options.agent.webSession?.id)
+        if (options.agent.webSession && !options.agent.webSession.id) {
+          options.agent.webSession.id = `parallel_${seen.length}`
+        }
+        await options.onEvent?.({ type: "complete", messages: [] })
+        return { status: "complete", messages: [], details: {} }
+      },
+    )
+
+    await conversation.submit({ role: "user", content: "first" })
+    await conversation.idle()
+    await conversation.submit({ role: "user", content: "second" })
+    await conversation.idle()
+    sessions.startNew()
+    await conversation.submit({ role: "user", content: "fresh" })
+    await conversation.idle()
+
+    expect(seen).toEqual([undefined, "parallel_1", undefined])
+  })
 })
 
 describe("PermissionBroker", () => {

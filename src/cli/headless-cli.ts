@@ -257,7 +257,6 @@ export async function runHeadlessCommand(
         client,
         webClient: app.webClient,
         webClientModel: model,
-        webSession: session ? { id: session.id } : undefined,
         sessionId: session?.id,
         cwd,
         signal: controller.signal,

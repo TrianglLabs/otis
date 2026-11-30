@@ -57,9 +57,10 @@ type WebReadResponse = {
   warnings: string[]
 }
 
-const DEFAULT_MCP_URL = "https://search.parallel.ai/mcp"
+const DEFAULT_MCP_URL = "https://mcp.parallel.ai/mcp"
 const MAX_SEARCH_QUERIES = 3
-const MAX_SESSION_ID_CHARS = 100
+const MAX_CLIENT_MODEL_CHARS = 100
+const MAX_SESSION_ID_CHARS = 1_000
 const MAX_ERROR_CHARS = 2_000
 /** Long enough for a slow link to answer, short enough that a dead one is noticed in time. */
 const REACHABILITY_TIMEOUT_MS = 5000
@@ -224,10 +225,10 @@ export class ParallelClient {
 }
 
 function requestContext(options: { clientModel?: string; sessionId?: string }) {
-  const modelName = options.clientModel?.trim()
+  const clientModel = options.clientModel?.trim().slice(0, MAX_CLIENT_MODEL_CHARS)
   const sessionId = options.sessionId?.trim().slice(0, MAX_SESSION_ID_CHARS)
   return {
-    ...(modelName ? { model_name: modelName } : {}),
+    ...(clientModel ? { client_model: clientModel } : {}),
     ...(sessionId ? { session_id: sessionId } : {}),
   }
 }

@@ -8,7 +8,7 @@ describe("ParallelClient", () => {
     )
     const client = new ParallelClient({ fetch: fetchMock as typeof fetch })
     await expect(client.reachable()).resolves.toBe(true)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://search.parallel.ai/mcp")
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("https://mcp.parallel.ai/mcp")
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ method: "HEAD" })
     fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"))
     await expect(client.reachable()).resolves.toBe(false)
@@ -94,7 +94,7 @@ describe("ParallelClient", () => {
         arguments: {
           objective: "Find current release information",
           search_queries: ["current release", "release notes"],
-          model_name: "accounts/fireworks/models/tool-model",
+          client_model: "accounts/fireworks/models/tool-model",
           session_id: "otis_session",
         },
       },
@@ -158,7 +158,7 @@ describe("ParallelClient", () => {
     })
   })
 
-  it("truncates session ids to Parallel's MCP limit", async () => {
+  it("truncates model names and session ids to Parallel's MCP limits", async () => {
     const fetchMock = mockFetch(() =>
       mcpResponse({
         search_id: "search_1",
@@ -170,16 +170,17 @@ describe("ParallelClient", () => {
       url: "http://localhost:8787/mcp",
       fetch: fetchMock as typeof fetch,
     })
-    const sessionId = `session_${"a".repeat(120)}`
+    const clientModel = `provider/${"m".repeat(120)}`
+    const sessionId = `session_${"a".repeat(1_020)}`
 
-    await client.search({ objective: "Find docs", searchQueries: ["docs"], sessionId })
+    await client.search({ objective: "Find docs", searchQueries: ["docs"], clientModel, sessionId })
 
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).params.arguments.session_id).toBe(
-      sessionId.slice(0, 100),
-    )
+    const args = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)).params.arguments
+    expect(args.client_model).toBe(clientModel.slice(0, 100))
+    expect(args.session_id).toBe(sessionId.slice(0, 1_000))
   })
 
-  it("uses the public Search MCP endpoint by default", async () => {
+  it("uses the public Parallel MCP endpoint by default", async () => {
     const fetchMock = mockFetch(() =>
       mcpResponse({
         search_id: "search_1",
@@ -191,7 +192,7 @@ describe("ParallelClient", () => {
 
     await client.search({ objective: "Find docs", searchQueries: ["docs"] })
 
-    expect(String(fetchMock.mock.calls[0][0])).toBe("https://search.parallel.ai/mcp")
+    expect(String(fetchMock.mock.calls[0][0])).toBe("https://mcp.parallel.ai/mcp")
   })
 
   it("surfaces HTTP, JSON-RPC, and insecure endpoint failures", async () => {

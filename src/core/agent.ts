@@ -348,7 +348,7 @@ export async function* runAgent(
       attachments: () => [...(options.attachments?.() ?? []), ...attachments],
       permissionPolicy:
         options.permissionPolicy ?? createPermissionPolicy({ cwd, mode: DEFAULT_PERMISSION_MODE }),
-      webSession: { id: options.webSession?.id },
+      webSession: options.webSession ?? {},
       onPermissionRequest:
         approve &&
         ((request: PermissionRequest) => {

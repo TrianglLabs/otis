@@ -462,13 +462,13 @@ provider changes; the persisted selected engine resolves its endpoint from the e
 
 ## Parallel boundary
 
-Web search and page reading call Parallel's Search MCP directly from the local runtime. Otis does not send a Parallel
-API key. Requests POST JSON-RPC `tools/call` to `https://search.parallel.ai/mcp`.
+Web search and page reading call Parallel's MCP directly from the local runtime. Otis does not send a Parallel
+API key. Requests POST JSON-RPC `tools/call` to `https://mcp.parallel.ai/mcp`.
 
 Otis keeps its own `web_search` and `web_read` tools. The Parallel adapter maps those to MCP `web_search` and
-`web_fetch`, unwraps the MCP text payload, and validates the inner result. Search uses Parallel's basic MCP mode.
-Page reads do not request full page content. `session_id` is the Otis session id, truncated to 100 characters, which
-Parallel uses as the free-tier rate-limit key. `model_name` is the selected inference model.
+`web_fetch`, unwraps the MCP text payload, and validates the inner result. Page reads do not request full page
+content. `session_id` is omitted on a conversation's first web call and reused from Parallel's response across
+the session. `client_model` is the selected inference model.
 
 Hosted provider keys are not written to sessions, transcripts, tool results, or usage events. Environment values override
 saved values without being copied into `config.json`. Keys entered through setup are written atomically to the
