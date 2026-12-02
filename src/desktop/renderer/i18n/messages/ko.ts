@@ -20,6 +20,7 @@ export const ko: Messages = {
   "common.copy": "복사",
   "common.connect": "연결",
   "common.save": "저장",
+  "common.edit": "편집",
   "common.loadingModels": "모델 불러오는 중…",
   "common.recommended": "이 기기에 권장",
   "common.cancel": "취소",
@@ -457,8 +458,6 @@ export const ko: Messages = {
   "settings.serverContext": "컨텍스트 한도 (토큰, 보고되지 않을 때)",
   "settings.localServersNote":
     "{{servers}}에 직접 연결하세요. NVIDIA PAIR를 사용한다면 PAIR → Endpoints에 표시된 루프백 주소를 입력하세요. 작동하는 엔드포인트 하나면 충분합니다. 모델에는 최소 64K 컨텍스트가 필요합니다.",
-  "settings.availableModels": "사용 가능한 모델",
-  "settings.noServerModels": "연결된 엔드포인트에서 모델을 보고하지 않았습니다.",
   "settings.models": "모델",
   "settings.hostedModelsNote":
     "숨긴 모델은 모델 선택기에 표시되지 않습니다. 선택한 모델은 항상 표시됩니다.",

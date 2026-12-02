@@ -20,6 +20,7 @@ export const de: Messages = {
   "common.copy": "Kopieren",
   "common.connect": "Verbinden",
   "common.save": "Speichern",
+  "common.edit": "Bearbeiten",
   "common.loadingModels": "Modelle werden geladen…",
   "common.recommended": "Für diesen Rechner empfohlen",
   "common.cancel": "Abbrechen",
@@ -460,8 +461,6 @@ export const de: Messages = {
   "settings.serverContext": "Kontextlimit in Tokens, falls nicht gemeldet",
   "settings.localServersNote":
     "Verbinde {{servers}} direkt. Gib bei NVIDIA PAIR die unter PAIR → Endpoints angezeigten Loopback-Adressen ein. Ein funktionierender Endpunkt genügt. Modelle benötigen mindestens 64K Kontext.",
-  "settings.availableModels": "Verfügbare Modelle",
-  "settings.noServerModels": "Die verbundenen Endpunkte melden keine Modelle.",
   "settings.models": "Modelle",
   "settings.hostedModelsNote":
     "Ausgeblendete Modelle erscheinen nicht in der Modellauswahl. Das ausgewählte Modell wird immer angezeigt.",

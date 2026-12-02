@@ -20,6 +20,7 @@ export const zhCN: Messages = {
   "common.copy": "复制",
   "common.connect": "连接",
   "common.save": "保存",
+  "common.edit": "编辑",
   "common.loadingModels": "正在加载模型…",
   "common.recommended": "为此设备推荐",
   "common.cancel": "取消",
@@ -447,8 +448,6 @@ export const zhCN: Messages = {
   "settings.serverContext": "上下文上限（令牌数，未报告时）",
   "settings.localServersNote":
     "直接连接 {{servers}}。如果使用 NVIDIA PAIR，请输入 PAIR → Endpoints 中显示的回环地址。只需一个可用端点。 模型需要至少 64K 的上下文。",
-  "settings.availableModels": "可用模型",
-  "settings.noServerModels": "已连接的端点未报告模型。",
   "settings.models": "模型",
   "settings.hostedModelsNote": "隐藏的模型不会出现在模型选择器中。当前选中的模型始终显示。",
   "settings.hostedModelsFailed": "无法加载云端模型目录。",

@@ -361,15 +361,21 @@ export function desktopCall(runtime: DesktopRuntime) {
       const valid =
         isRecord(endpoints) &&
         Object.entries(endpoints).every(([key, value]) =>
-          isServerProvider(key)
+          key === "target"
             ? value === undefined ||
-              (isRecord(value) &&
-                typeof value.baseURL === "string" &&
-                Object.entries(value).every(
-                  ([field, entry]) =>
-                    ["baseURL", "apiKey", "model", "contextLength"].includes(field) && text(entry),
-                ))
-            : ["ollama", "lmStudio"].includes(key) && text(value),
+              value === "ollama" ||
+              value === "lmStudio" ||
+              isServerProvider(value)
+            : isServerProvider(key)
+              ? value === undefined ||
+                (isRecord(value) &&
+                  typeof value.baseURL === "string" &&
+                  Object.entries(value).every(
+                    ([field, entry]) =>
+                      ["baseURL", "apiKey", "model", "contextLength"].includes(field) &&
+                      text(entry),
+                  ))
+              : ["ollama", "lmStudio"].includes(key) && text(value),
         )
       if (!valid) throw new Error("Invalid local server settings.")
       return runtime.connectLocalServers(endpoints as LocalServerInputs)

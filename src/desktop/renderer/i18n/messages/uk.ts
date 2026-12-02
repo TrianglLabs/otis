@@ -15,6 +15,7 @@ export const uk: Messages = {
   "common.copy": "Копіювати",
   "common.connect": "Підключити",
   "common.save": "Зберегти",
+  "common.edit": "Редагувати",
   "common.loadingModels": "Завантаження моделей…",
   "common.recommended": "Рекомендовано для цього комп’ютера",
   "common.cancel": "Скасувати",
@@ -521,8 +522,6 @@ export const uk: Messages = {
   "settings.serverContext": "Ліміт контексту в токенах, якщо не повідомляється",
   "settings.localServersNote":
     "Підключіться до {{servers}} безпосередньо. Якщо ви використовуєте NVIDIA PAIR, введіть адреси зворотного зв’язку, показані в PAIR → Endpoints. Достатньо однієї робочої кінцевої точки. Моделям потрібно щонайменше 64K контексту.",
-  "settings.availableModels": "Доступні моделі",
-  "settings.noServerModels": "Підключені кінцеві точки не повідомляють про жодні моделі.",
   "settings.models": "Моделі",
   "settings.hostedModelsNote":
     "Приховані моделі не з'являються у виборі моделі. Вибрана модель показується завжди.",

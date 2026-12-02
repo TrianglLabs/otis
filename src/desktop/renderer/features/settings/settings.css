@@ -869,7 +869,13 @@
   border-radius: 6px;
 }
 
-/* A hosted provider row's inline key editor: one field, its key page, and save. */
+svg.settingsProvider-mark {
+  padding: 4px;
+  color: var(--text-dim);
+  background: var(--bg-control);
+}
+
+/* A provider or local-server row's inline editor: primary field, action, and any extra fields. */
 .settingsProvider-editor {
   display: flex;
   flex-wrap: wrap;
@@ -883,9 +889,17 @@
   width: auto;
 }
 
+.settingsProvider-field {
+  flex: 1 0 100%;
+}
+
 .settingsProvider-message {
   flex-basis: 100%;
   padding: 0;
+}
+
+.settingsProvider-note {
+  margin: 8px 0 10px;
 }
 
 .settingsProvider-connected {
@@ -911,20 +925,6 @@
   margin: 8px 0 4px;
   font-size: var(--text-meta);
   color: var(--text-dim);
-}
-
-.settingsForm > .tabStrip {
-  margin-bottom: 12px;
-}
-
-.settingsEndpoints {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.settingsModels-label {
-  margin-top: 16px;
 }
 
 .settingsForm-actions {
