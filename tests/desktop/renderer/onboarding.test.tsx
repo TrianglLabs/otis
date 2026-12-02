@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type {
   DesktopApi,
@@ -177,11 +177,19 @@ describe("OnboardingPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: t("common.settings") }))
     fireEvent.click(await screen.findByRole("button", { name: t("settings.localServers") }))
-    expect(screen.queryByLabelText("oMLX")).toBeNull()
+    expect(screen.queryByText("oMLX")).toBeNull()
     expect(document.querySelector("#settings-omlx-key")).toBeNull()
     expect(document.body.textContent).not.toContain("oMLX")
-    fireEvent.click(screen.getByRole("button", { name: t("common.connect") }))
-    expect(api.connectLocalServers).toHaveBeenLastCalledWith(endpoints)
+    const customRow = screen.getByText("Custom server").closest(".settingsRow")
+    if (!(customRow instanceof HTMLElement)) throw new Error("no Custom server row")
+    fireEvent.click(within(customRow).getByRole("button", { name: t("common.connect") }))
+    const editor = customRow.nextElementSibling
+    if (!(editor instanceof HTMLElement)) throw new Error("no Custom server editor")
+    fireEvent.click(within(editor).getByRole("button", { name: t("common.connect") }))
+    expect(api.connectLocalServers).toHaveBeenLastCalledWith({
+      custom: endpoints.custom,
+      target: "custom",
+    })
   })
 
   it("owns the window until a model is configured — no composer, no transcript", async () => {
@@ -610,139 +618,89 @@ describe("OnboardingPage", () => {
     expect(api.selectModel).toHaveBeenCalledWith("ollama:qwen3:32b")
   })
 
-  it("PAIR as first provider: connect in Settings, pick a model there, land in the workspace", async () => {
-    let listener: ((event: DesktopEvent) => void) | undefined
-    const api = fakeApi({
-      subscribe: vi.fn((fn: (event: DesktopEvent) => void) => {
-        listener = fn
-        return () => {}
-      }),
-    })
-    await renderApp(api)
-    const { entries: _e, revision: _r, ...status } = SNAPSHOT
-
-    // Settings is reachable from onboarding; PAIR lives there exclusively.
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Local model servers/ }))
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
-    expect(api.connectLocalServers).toHaveBeenCalled()
-
-    // Endpoints answer → models list inside Settings, no onboarding card involved.
-    await act(async () =>
-      listener?.({ type: "status", revision: 2, status: { ...status, pairConfigured: true } }),
-    )
-    fireEvent.click(await screen.findByText("PAIR cluster model"))
-    expect(api.selectModel).toHaveBeenCalledWith("ollama:qwen3:32b")
-
-    // Selection sets the model → closing Settings lands in the workspace, not onboarding.
-    await act(async () =>
-      listener?.({
-        type: "status",
-        revision: 3,
-        status: {
-          ...status,
-          pairConfigured: true,
-          model: {
-            id: "qwen3:32b",
-            provider: "pair",
-            displayName: "PAIR cluster model",
-            supportsImageInput: false,
-          },
-          modelState: "ready" as const,
-        },
-      }),
-    )
-    fireEvent.click(screen.getByRole("button", { name: /close settings/i }))
-    expect(await screen.findByLabelText("Prompt")).toBeTruthy()
-    expect(screen.queryByText(/Your personal AI agent/)).toBeNull()
-  })
-
-  it("reconnecting PAIR refreshes the model list — no stale rows", async () => {
-    const NEW_PAIR_ITEM: ModelPickerItem = {
-      kind: "model",
-      provider: "pair",
-      id: "llama3.3:70b",
-      displayName: "New cluster model",
-      baseURL: "http://127.0.0.1:11435",
-      engine: "ollama",
-      supportsImageInput: false,
-      available: true,
-      active: false,
-      selectionKey: "ollama:llama3.3:70b",
-    }
-    let catalog: ModelPickerItem[] = [PAIR_ITEM]
-    const api = fakeApi({
-      getSnapshot: vi.fn(async () => ({ ...SNAPSHOT, pairConfigured: true })),
-      listModels: vi.fn(async () => catalog),
-    })
-    await renderApp(api)
-
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Local model servers/ }))
-    expect(await screen.findByText("PAIR cluster model")).toBeTruthy()
-
-    // The endpoint changed behind our back; reconnecting must drop the old catalog.
-    catalog = [NEW_PAIR_ITEM]
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
-    expect(await screen.findByText("New cluster model")).toBeTruthy()
-    expect(screen.queryByText("PAIR cluster model")).toBeNull()
-  })
-
-  it("lists and selects oMLX models from Settings with a private key input", async () => {
-    const item: ModelPickerItem = {
-      kind: "model",
-      provider: "omlx",
-      id: "mlx-chat",
-      displayName: "MLX chat",
-      selectionKey: "omlx:mlx-chat",
-      baseURL: "http://127.0.0.1:8000",
-      contextLength: 16384,
-      supportsImageInput: true,
-      available: true,
-      active: false,
-    }
+  it("Settings offers a row per local server like Hosted and connects, preserves, and edits them", async () => {
     const api = fakeApi({
       getSnapshot: vi.fn(async () => ({
         ...SNAPSHOT,
-        servers: { omlx: { baseURL: item.baseURL, hasApiKey: true } },
+        pairConfigured: true,
+        pairEndpoints: { ollama: "http://127.0.0.1:11434" },
+        servers: { omlx: { baseURL: "http://127.0.0.1:8000", hasApiKey: true } },
       })),
-      listModels: vi.fn(async () => [item]),
     })
     await renderApp(api)
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
     fireEvent.click(await screen.findByRole("button", { name: /Local model servers/ }))
-    // The form opens on the connected server's tab.
-    expect(screen.getByRole("tab", { name: "oMLX" }).getAttribute("aria-selected")).toBe("true")
+
+    const panel = within(screen.getByRole("tabpanel", { name: "Inference" }))
+    expect(panel.getAllByText("Connected")).toHaveLength(2)
+    expect(panel.getAllByText("Not connected")).toHaveLength(2)
+    expect(panel.getByText("http://127.0.0.1:11434")).toBeTruthy()
+    expect(panel.getByText("http://127.0.0.1:8000")).toBeTruthy()
+    expect(panel.getAllByRole("button", { name: "Edit" })).toHaveLength(2)
+    expect(panel.getAllByRole("button", { name: "Connect" })).toHaveLength(2)
+    expect(screen.queryByLabelText("Address")).toBeNull()
+
+    const openRow = (name: string, action: "Connect" | "Edit") => {
+      const row = panel.getByText(name).closest(".settingsRow")
+      if (!(row instanceof HTMLElement)) throw new Error(`no row for ${name}`)
+      fireEvent.click(within(row).getByRole("button", { name: action }))
+      const editor = row.nextElementSibling
+      if (!(editor instanceof HTMLElement)) throw new Error(`no editor for ${name}`)
+      return within(editor)
+    }
+
+    // Editing a connected oMLX server shows a masked blank key field keeping the saved key.
+    const omlxEditor = openRow("oMLX", "Edit")
     const key = document.querySelector("#settings-omlx-key") as HTMLInputElement
     expect(key.type).toBe("password")
     expect(key.value).toBe("")
-    // A saved key is kept while the field stays blank; the hint says so instead of asking again.
     expect(key.placeholder).toBe("Leave blank to keep the saved key")
-    fireEvent.click(rowButton(await screen.findByText("MLX chat")))
-    expect(api.selectModel).toHaveBeenCalledWith("omlx:mlx-chat")
-  })
-
-  it("moves the PAIR checkmark to the selected model without reopening Settings", async () => {
-    let catalog: ModelPickerItem[] = [{ ...PAIR_ITEM, active: false }]
-    const api = fakeApi({
-      getSnapshot: vi.fn(async () => ({ ...SNAPSHOT, pairConfigured: true })),
-      listModels: vi.fn(async () => catalog),
+    fireEvent.click(omlxEditor.getByRole("button", { name: "Connect" }))
+    await act(async () => {})
+    expect(api.connectLocalServers).toHaveBeenLastCalledWith({
+      ollama: "http://127.0.0.1:11434",
+      omlx: { baseURL: "http://127.0.0.1:8000" },
+      target: "omlx",
     })
-    await renderApp(api)
-    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Local model servers/ }))
+    expect(screen.queryByLabelText("Address")).toBeNull()
 
-    const row = rowButton(await screen.findByText("PAIR cluster model"))
-    expect(row.querySelector("svg.lucide-check")).toBeNull()
-    fireEvent.click(row)
-    expect(api.selectModel).toHaveBeenCalledWith("ollama:qwen3:32b")
-
-    // The catalog refetch after selection reports the new active model.
-    catalog = [{ ...PAIR_ITEM, active: true }]
-    await waitFor(() => {
-      const updated = rowButton(screen.getByText("PAIR cluster model"))
-      expect(updated.querySelector("svg.lucide-check")).not.toBeNull()
+    // A refused connect keeps the editor open with the error beside it; Cancel drops it.
+    vi.mocked(api.connectLocalServers).mockResolvedValueOnce({
+      ok: false,
+      reason: "Server unreachable",
     })
+    const lmEditor = openRow("LM Studio", "Connect")
+    const address = lmEditor.getByLabelText("Address") as HTMLInputElement
+    expect(address.value).toBe("http://127.0.0.1:1234")
+    fireEvent.keyDown(address, { key: "Enter" })
+    await act(async () => {})
+    expect(api.connectLocalServers).toHaveBeenLastCalledWith({
+      ollama: "http://127.0.0.1:11434",
+      omlx: { baseURL: "http://127.0.0.1:8000", model: "", contextLength: "" },
+      lmStudio: "http://127.0.0.1:1234",
+      target: "lmStudio",
+    })
+    expect(panel.getByText("Server unreachable")).toBeTruthy()
+    fireEvent.click(panel.getByRole("button", { name: "Cancel" }))
+    expect(screen.queryByLabelText("Address")).toBeNull()
+
+    // Custom server exposes model id and context limit and sends them alongside saved servers.
+    const customEditor = openRow("Custom server", "Connect")
+    fireEvent.change(customEditor.getByLabelText("Model id, if the server lists none"), {
+      target: { value: "qwen3" },
+    })
+    fireEvent.change(customEditor.getByLabelText("Context limit in tokens, if not reported"), {
+      target: { value: "131072" },
+    })
+    fireEvent.click(customEditor.getByRole("button", { name: "Connect" }))
+    await act(async () => {})
+    expect(api.connectLocalServers).toHaveBeenLastCalledWith({
+      ollama: "http://127.0.0.1:11434",
+      omlx: { baseURL: "http://127.0.0.1:8000", model: "", contextLength: "" },
+      custom: { baseURL: "http://127.0.0.1:8080", model: "qwen3", contextLength: "131072" },
+      target: "custom",
+    })
+    expect(screen.queryByLabelText("Address")).toBeNull()
   })
 
   it("Settings offers a key form per hosted provider and saves a Together key", async () => {

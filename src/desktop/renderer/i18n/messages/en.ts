@@ -13,6 +13,7 @@ export const en = {
   "common.copy": "Copy",
   "common.connect": "Connect",
   "common.save": "Save",
+  "common.edit": "Edit",
   "common.loadingModels": "Loading models…",
   "common.recommended": "Recommended for this machine",
   "common.cancel": "Cancel",
@@ -454,8 +455,6 @@ export const en = {
   "settings.serverContext": "Context limit in tokens, if not reported",
   "settings.localServersNote":
     "Connect to {{servers}} directly. If you use NVIDIA PAIR, enter the loopback addresses shown in PAIR → Endpoints. Only one working endpoint is required. Models need at least 64K context.",
-  "settings.availableModels": "Available models",
-  "settings.noServerModels": "The connected endpoints report no models.",
   "settings.models": "Models",
   "settings.hostedModelsNote":
     "Hidden models stay out of the model picker. The selected model is always shown.",

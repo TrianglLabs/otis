@@ -85,19 +85,29 @@ async function until(check: () => boolean, message: string) {
 }
 
 /**
- * Selects oMLX in a local server form (a tab in Settings, a tile in onboarding) and checks its
+ * Selects oMLX in a local server form (a row in Settings, a tile in onboarding) and checks its
  * address and key rows line up.
  */
 async function checkLocalServerFields(prefix: "settings" | "onboarding") {
-  const selector = prefix === "settings" ? '[role="tab"]' : ".onboarding-providerTile"
-  const tab = Array.from(document.querySelectorAll<HTMLButtonElement>(selector)).find(
-    (candidate) => candidate.textContent === "oMLX",
-  )
-  assert(tab, `${prefix}: oMLX tab is missing`)
-  tab.click()
+  if (prefix === "settings") {
+    const row = Array.from(
+      document.querySelectorAll<HTMLElement>(".settingsProvider-list .settingsRow"),
+    ).find((candidate) => candidate.textContent?.includes("oMLX"))
+    const button = row?.querySelector("button")
+    assert(button, "settings: oMLX row button is missing")
+    button.click()
+  } else {
+    const tab = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(".onboarding-providerTile"),
+    ).find((candidate) => candidate.textContent === "oMLX")
+    assert(tab, "onboarding: oMLX tile is missing")
+    tab.click()
+  }
   await until(() => !!document.querySelector(`#${prefix}-omlx-key`), "oMLX fields did not show")
   const key = element<HTMLInputElement>(`#${prefix}-omlx-key`)
-  const fields = element(`.${prefix === "settings" ? "settingsEndpoints" : "onboarding-formBody"}`)
+  const fields = element(
+    `.${prefix === "settings" ? "settingsProvider-editor" : "onboarding-formBody"}`,
+  )
   // The address is the form's first field; its accessible name is in the language under test.
   const address = fields.querySelector("input")
   assert(address, `${prefix}: address field is missing`)
@@ -114,8 +124,10 @@ async function checkLocalServerFields(prefix: "settings" | "onboarding") {
     `${prefix}: API key is not aligned with the address`,
   )
   assert(
-    Math.abs(keyBounds.width - urlBounds.width) < 1,
-    `${prefix}: API key width differs from the address`,
+    prefix === "onboarding"
+      ? Math.abs(keyBounds.width - urlBounds.width) < 1
+      : keyBounds.right >= urlBounds.right,
+    `${prefix}: API key width is misaligned with the address`,
   )
   assert(keyBounds.top >= urlBounds.bottom + 7, `${prefix}: API key overlaps the address`)
   // Masked, and named for assistive tech; onboarding labels the field in text, Settings by hint.
@@ -429,7 +441,7 @@ async function runDesktopUiChecks() {
   assert(secondProvider, "Second provider has no button")
   secondProvider.click()
   await until(
-    () => !!document.querySelector('[aria-label="Address"]'),
+    () => !!document.querySelector(".settingsProvider-list"),
     "Local server settings did not open",
   )
   await checkLocalServerFields("settings")

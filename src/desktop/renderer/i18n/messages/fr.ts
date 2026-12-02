@@ -20,6 +20,7 @@ export const fr: Messages = {
   "common.copy": "Copier",
   "common.connect": "Connecter",
   "common.save": "Enregistrer",
+  "common.edit": "Modifier",
   "common.loadingModels": "Chargement des modèles…",
   "common.recommended": "Recommandé pour cette machine",
   "common.cancel": "Annuler",
@@ -466,8 +467,6 @@ export const fr: Messages = {
   "settings.serverContext": "Limite de contexte en jetons, si non signalée",
   "settings.localServersNote":
     "Connectez-vous directement à {{servers}}. Avec NVIDIA PAIR, saisissez les adresses de bouclage indiquées dans PAIR → Endpoints. Un seul point de terminaison fonctionnel suffit. Les modèles nécessitent au moins 64K de contexte.",
-  "settings.availableModels": "Modèles disponibles",
-  "settings.noServerModels": "Les points de terminaison connectés ne signalent aucun modèle.",
   "settings.models": "Modèles",
   "settings.hostedModelsNote":
     "Les modèles masqués n'apparaissent pas dans le sélecteur de modèles. Le modèle sélectionné est toujours affiché.",

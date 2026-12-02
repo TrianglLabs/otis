@@ -20,6 +20,7 @@ export const ja: Messages = {
   "common.copy": "コピー",
   "common.connect": "接続",
   "common.save": "保存",
+  "common.edit": "編集",
   "common.loadingModels": "モデルを読み込み中…",
   "common.recommended": "このマシンに推奨",
   "common.cancel": "キャンセル",
@@ -459,8 +460,6 @@ export const ja: Messages = {
   "settings.serverContext": "コンテキスト上限（トークン、報告されない場合）",
   "settings.localServersNote":
     "{{servers}} に直接接続します。NVIDIA PAIR を使う場合は、PAIR → Endpoints に表示されるループバックアドレスを入力してください。動作するエンドポイントは1つで十分です。 モデルには64K以上のコンテキストが必要です。",
-  "settings.availableModels": "利用可能なモデル",
-  "settings.noServerModels": "接続したエンドポイントからモデルが報告されませんでした。",
   "settings.models": "モデル",
   "settings.hostedModelsNote":
     "非表示にしたモデルはモデル選択に表示されません。選択中のモデルは常に表示されます。",

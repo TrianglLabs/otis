@@ -17,7 +17,6 @@ import {
   Laptop,
   NotebookPen,
   Palette,
-  Plug,
   Puzzle,
   RulerDimensionLine,
   Search,
@@ -32,12 +31,8 @@ import {
   useRef,
   useState,
 } from "react"
-import type { ServerInput } from "../../../../app/local-servers.js"
-import type {
-  ModelPickerChoice,
-  PairPickerChoice,
-  ServerPickerChoice,
-} from "../../../../inference/picker-catalog.js"
+import type { LocalServerInputs } from "../../../../app/local-servers.js"
+import type { ModelPickerChoice } from "../../../../inference/picker-catalog.js"
 import {
   filterModelPickerItems,
   groupByVendor,
@@ -48,12 +43,12 @@ import {
   HOSTED_PROVIDER_INFO,
   HOSTED_PROVIDERS,
   type HostedProvider,
+  isHostedProvider,
   isServerProvider,
   type LocalServerTab,
   localServerNames,
   localServerTabs,
-  type ServerProvider,
-  serverFormInputs,
+  SERVER_INFO,
 } from "../../../../inference/types.js"
 import type { LocalStats, LocalUsageDay } from "../../../../local/stats.js"
 import type { ToolActivityKind } from "../../../../tools/activity.js"
@@ -61,6 +56,7 @@ import type {
   AppIcon,
   CatalogProvider,
   DesktopApi,
+  DesktopSnapshot,
   ModelCatalogs,
   OtherAgentId,
   OtherAgentImport,
@@ -248,7 +244,6 @@ export function SettingsPage({
     "servers",
     "runtimePlatform",
     "platform",
-    "pairConfigured",
     "hostedConfigured",
     "hiddenModels",
     "theme",
@@ -276,43 +271,11 @@ export function SettingsPage({
   )
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab)
   // An unlock banner clicked while settings is already open still lands on its tab.
-  const [openForm, setOpenForm] = useState<"pair" | HostedProvider>()
+  const [openForm, setOpenForm] = useState<HostedProvider | LocalServerTab>()
   const [hostedOpen, setHostedOpen] = useState(false)
+  const [localOpen, setLocalOpen] = useState(false)
   const [extension, setExtension] = useState<"skills" | "memory" | "agents">("skills")
   const tabRefs = useRef(new Map<SettingsTab, HTMLButtonElement>())
-
-  // The server form shows one server at a time; every address stays in state and is probed.
-  const [serverTab, setServerTab] = useState<LocalServerTab>("ollama")
-  const [pairInputs, setPairInputs] = useState({ ollama: "", lmStudio: "" })
-  const [serverInputs, setServerInputs] = useState<Partial<Record<ServerProvider, ServerInput>>>({})
-  const setServer = (provider: ServerProvider, patch: Partial<ServerInput>) =>
-    setServerInputs((inputs) => ({
-      ...inputs,
-      [provider]: { baseURL: "", ...inputs[provider], ...patch },
-    }))
-  const connected = (tab: LocalServerTab) =>
-    Boolean(isServerProvider(tab) ? state?.servers[tab] : state?.pairEndpoints[tab])
-  const address = isServerProvider(serverTab)
-    ? (serverInputs[serverTab]?.baseURL ?? "")
-    : pairInputs[serverTab]
-  const setAddress = (baseURL: string) =>
-    isServerProvider(serverTab)
-      ? setServer(serverTab, { baseURL })
-      : setPairInputs((inputs) => ({ ...inputs, [serverTab]: baseURL }))
-  const submitOnEnter = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") void submitPair()
-  }
-  // A key is typed once per connect; the saved one stays in force while the field is blank.
-  const clearServerKeys = () =>
-    setServerInputs((inputs) =>
-      Object.fromEntries(
-        Object.entries(inputs).map(([provider, input]) => [provider, { ...input, apiKey: "" }]),
-      ),
-    )
-  const [pairPending, setPairPending] = useState(false)
-  const [pairError, setPairError] = useState<string>()
-  const [pairModels, setPairModels] = useState<(PairPickerChoice | ServerPickerChoice)[]>()
-  const [pairCatalogReload, setPairCatalogReload] = useState(0)
   const [feedback, setFeedback] = useState<{ opened: boolean; address: string }>()
 
   // Hidden, not unmounted, while closed (see AppShell). Closing leaves the tab, so a tab's
@@ -323,7 +286,7 @@ export function SettingsPage({
     if (open) return
     setOpenForm(undefined)
     setHostedOpen(false)
-    setPairError(undefined)
+    setLocalOpen(false)
   }, [open, initialTab])
 
   useEffect(() => {
@@ -337,64 +300,10 @@ export function SettingsPage({
     return () => window.removeEventListener("keydown", onKeyDown, true)
   }, [open, onClose])
 
-  // Keep hooks unconditional while the initial snapshot is loading.
-  useEffect(() => {
-    const anyServer = state?.pairConfigured || Object.keys(state?.servers ?? {}).length > 0
-    if (activeTab !== "providers" || openForm !== "pair" || !anyServer) return
-    let cancelled = false
-    void api
-      .listModels()
-      .then((items) => {
-        if (cancelled) return
-        setPairModels(
-          items.filter(
-            (item): item is PairPickerChoice | ServerPickerChoice =>
-              item.kind === "model" &&
-              (item.provider === "pair" || isServerProvider(item.provider)),
-          ),
-        )
-      })
-      .catch(() => {
-        if (!cancelled) setPairModels([])
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [activeTab, openForm, state?.pairConfigured, state?.servers, pairCatalogReload, api])
-
   if (!state) return null
   const textSizeIndex = TEXT_SIZES.indexOf(state.textSize)
-
-  const toggleForm = (form: "pair" | HostedProvider) => {
-    setPairError(undefined)
-    if (form === "pair" && openForm !== "pair") {
-      setPairInputs({
-        ollama: state.pairEndpoints.ollama ?? PAIR_DEFAULT_ENDPOINTS.ollama,
-        lmStudio: state.pairEndpoints.lmStudio ?? PAIR_DEFAULT_ENDPOINTS.lmStudio,
-      })
-      setServerInputs(serverFormInputs(state.runtimePlatform, state.servers))
-      setServerTab(
-        localServerTabs(state.runtimePlatform).find(([tab]) => connected(tab))?.[0] ?? "ollama",
-      )
-    }
+  const toggleForm = (form: HostedProvider | LocalServerTab) =>
     setOpenForm(openForm === form ? undefined : form)
-  }
-
-  const submitPair = async () => {
-    setPairError(undefined)
-    setPairPending(true)
-    try {
-      const result = await api.connectLocalServers({ ...pairInputs, ...serverInputs })
-      // The form stays open on success: model selection happens here now. Every successful connect
-      // — including reconnects to a changed endpoint — refetches the catalog.
-      if (result.ok) {
-        setPairCatalogReload((n) => n + 1)
-        clearServerKeys()
-      } else setPairError(result.reason)
-    } finally {
-      setPairPending(false)
-    }
-  }
 
   return (
     <div className="settingsPage">
@@ -484,7 +393,7 @@ export function SettingsPage({
                         aria-expanded={hostedOpen}
                         onClick={() => {
                           // Collapsing the group takes its open key editor with it.
-                          if (hostedOpen && openForm !== "pair") setOpenForm(undefined)
+                          if (hostedOpen && isHostedProvider(openForm)) setOpenForm(undefined)
                           setHostedOpen(!hostedOpen)
                         }}
                       >
@@ -511,142 +420,32 @@ export function SettingsPage({
                       <button
                         type="button"
                         className="settingsRow settingsRow-expand"
-                        aria-expanded={openForm === "pair"}
-                        onClick={() => toggleForm("pair")}
+                        aria-expanded={localOpen}
+                        onClick={() => {
+                          if (localOpen && openForm && !isHostedProvider(openForm))
+                            setOpenForm(undefined)
+                          setLocalOpen(!localOpen)
+                        }}
                       >
                         <span className="settingsRow-label">{t("settings.localServers")}</span>
-                        <Icon icon={openForm === "pair" ? ChevronDown : ChevronRight} size={12} />
+                        <Icon icon={localOpen ? ChevronDown : ChevronRight} size={12} />
                       </button>
-                      {openForm === "pair" ? (
-                        <div className="settingsForm">
-                          <p className="settingsForm-note">
+                      {localOpen ? (
+                        <div className="settingsProvider-list">
+                          {localServerTabs(state.runtimePlatform).map(([server, name]) => (
+                            <LocalServerRow
+                              key={server}
+                              server={server}
+                              name={name}
+                              pairEndpoints={state.pairEndpoints}
+                              servers={state.servers}
+                              open={openForm === server}
+                              onToggle={() => toggleForm(server)}
+                            />
+                          ))}
+                          <p className="settingsForm-note settingsProvider-note">
                             {t("settings.localServersNote", { servers })}
                           </p>
-                          <TabStrip
-                            tabs={localServerTabs(state.runtimePlatform).map(([tab, name]) => [
-                              tab,
-                              <>
-                                {name}
-                                {connected(tab) ? <Icon icon={Check} size={11} /> : null}
-                              </>,
-                            ])}
-                            selected={serverTab}
-                            onSelect={(tab) => {
-                              setPairError(undefined)
-                              setServerTab(tab)
-                            }}
-                          />
-                          <div className="settingsEndpoints">
-                            <TextField
-                              icon={Globe}
-                              aria-label={t("settings.serverAddress")}
-                              placeholder={t("settings.serverAddress")}
-                              value={address}
-                              onChange={(event) => setAddress(event.target.value)}
-                              onKeyDown={submitOnEnter}
-                              spellCheck={false}
-                              autoComplete="off"
-                            />
-                            {isServerProvider(serverTab) ? (
-                              <TextField
-                                id={`settings-${serverTab}-key`}
-                                type="password"
-                                icon={KeyRound}
-                                aria-label={t("settings.serverKey")}
-                                placeholder={
-                                  state.servers[serverTab]?.hasApiKey
-                                    ? t("settings.serverKeyHint")
-                                    : t("settings.serverKey")
-                                }
-                                value={serverInputs[serverTab]?.apiKey ?? ""}
-                                onChange={(event) =>
-                                  setServer(serverTab, { apiKey: event.target.value })
-                                }
-                                onKeyDown={submitOnEnter}
-                                autoComplete="off"
-                              />
-                            ) : null}
-                            {serverTab === "custom" ? (
-                              <>
-                                <TextField
-                                  icon={Box}
-                                  aria-label={t("settings.serverModel")}
-                                  placeholder={t("settings.serverModel")}
-                                  value={serverInputs.custom?.model ?? ""}
-                                  onChange={(event) =>
-                                    setServer("custom", { model: event.target.value })
-                                  }
-                                  onKeyDown={submitOnEnter}
-                                  spellCheck={false}
-                                  autoComplete="off"
-                                />
-                                <TextField
-                                  icon={RulerDimensionLine}
-                                  aria-label={t("settings.serverContext")}
-                                  placeholder={t("settings.serverContext")}
-                                  inputMode="numeric"
-                                  value={serverInputs.custom?.contextLength ?? ""}
-                                  onChange={(event) =>
-                                    setServer("custom", { contextLength: event.target.value })
-                                  }
-                                  onKeyDown={submitOnEnter}
-                                  autoComplete="off"
-                                />
-                              </>
-                            ) : null}
-                          </div>
-                          <div className="settingsForm-actions">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              icon={Plug}
-                              busy={pairPending}
-                              onClick={() => void submitPair()}
-                            >
-                              {t("common.connect")}
-                            </Button>
-                          </div>
-                          {pairError ? (
-                            <div className="settings-message settings-error">{pairError}</div>
-                          ) : null}
-                          {state.pairConfigured || Object.keys(state.servers).length ? (
-                            <>
-                              <div className="settingsForm-label settingsModels-label">
-                                {t("settings.availableModels")}
-                              </div>
-                              {pairModels === undefined ? (
-                                <CubeLoader label={t("common.loadingModels")} />
-                              ) : null}
-                              {pairModels?.length === 0 ? (
-                                <div className="settings-message">
-                                  {t("settings.noServerModels")}
-                                </div>
-                              ) : null}
-                              {pairModels?.map((item) => (
-                                <button
-                                  type="button"
-                                  key={item.selectionKey}
-                                  className="settingsRow settingsRow-expand"
-                                  onClick={() => {
-                                    setPairError(undefined)
-                                    void api.selectModel(item.selectionKey).then((result) => {
-                                      if (!result.ok) return setPairError(result.reason)
-                                      setPairCatalogReload((n) => n + 1)
-                                      clearServerKeys()
-                                    })
-                                  }}
-                                >
-                                  <span className="settingsRow-label">
-                                    {item.displayName}
-                                    <span className="settingsRow-meta settingsRow-detail">
-                                      <ModelDetail item={item} />
-                                    </span>
-                                  </span>
-                                  {item.active ? <Icon icon={Check} size={13} /> : null}
-                                </button>
-                              ))}
-                            </>
-                          ) : null}
                         </div>
                       ) : null}
                     </section>
@@ -1086,6 +885,184 @@ function HostedProviderRow({
               <p className="settingsForm-note settingsProvider-message">
                 {t("settings.primeTeamIdNote")}
               </p>
+            </>
+          ) : null}
+          {error ? (
+            <div className="settings-message settings-error settingsProvider-message">{error}</div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * One local model server as a settings row, matching HostedProviderRow: its mark, name, and
+ * connection state, with Connect or Edit opening an inline editor beneath the row. Saving probes
+ * the edited server alongside any other connected servers and closes the editor on success.
+ */
+function LocalServerRow({
+  server,
+  name,
+  pairEndpoints,
+  servers,
+  open,
+  onToggle,
+}: {
+  server: LocalServerTab
+  name: string
+  pairEndpoints: DesktopSnapshot["pairEndpoints"]
+  servers: DesktopSnapshot["servers"]
+  open: boolean
+  onToggle: () => void
+}) {
+  const { api } = useDesktop()
+  const { t } = useI18n()
+  const saved = isServerProvider(server) ? servers[server] : undefined
+  const savedAddress = isServerProvider(server) ? saved?.baseURL : pairEndpoints[server]
+  const defaultAddress = isServerProvider(server)
+    ? SERVER_INFO[server].defaultEndpoint
+    : PAIR_DEFAULT_ENDPOINTS[server]
+  const connected = Boolean(savedAddress)
+  const [address, setAddress] = useState(savedAddress ?? defaultAddress)
+  const [apiKey, setApiKey] = useState("")
+  const [model, setModel] = useState(saved?.model ?? "")
+  const [contextLength, setContextLength] = useState(saved?.contextLength?.toString() ?? "")
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string>()
+  // Each open starts from what is saved (or the default); unsaved edits and typed keys leave on close.
+  useEffect(() => {
+    setError(undefined)
+    setApiKey("")
+    if (!open) return
+    setAddress(savedAddress ?? defaultAddress)
+    setModel(saved?.model ?? "")
+    setContextLength(saved?.contextLength?.toString() ?? "")
+  }, [open, savedAddress, defaultAddress, saved?.model, saved?.contextLength])
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") void submit()
+    if (event.key === "Escape") onToggle()
+  }
+  const submit = async () => {
+    if (!address.trim()) return
+    setError(undefined)
+    setPending(true)
+    const payload: LocalServerInputs = {
+      ...(pairEndpoints.ollama ? { ollama: pairEndpoints.ollama } : {}),
+      ...(pairEndpoints.lmStudio ? { lmStudio: pairEndpoints.lmStudio } : {}),
+      target: server,
+    }
+    for (const [provider, entry] of Object.entries(servers)) {
+      if (!isServerProvider(provider) || !entry) continue
+      payload[provider] = {
+        baseURL: entry.baseURL,
+        model: entry.model ?? "",
+        contextLength: entry.contextLength?.toString() ?? "",
+      }
+    }
+    if (isServerProvider(server)) {
+      payload[server] = {
+        baseURL: address,
+        ...(apiKey ? { apiKey } : {}),
+        ...(server === "custom" ? { model, contextLength } : {}),
+      }
+    } else {
+      payload[server] = address
+    }
+    try {
+      const result = await api.connectLocalServers(payload)
+      if (!result.ok) return setError(result.reason)
+      setApiKey("")
+      onToggle()
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <div className="settingsProvider">
+      <div className="settingsRow">
+        <span className="settingsProvider-name">
+          <ProviderMark provider={server} className="settingsProvider-mark" />
+          <span className="settingsRow-label">
+            {name}
+            <span className="settingsRow-meta settingsRow-detail">
+              <span className={connected ? "settingsProvider-connected" : undefined}>
+                {connected ? t("settings.providerConnected") : t("settings.providerNotConnected")}
+              </span>
+              {savedAddress ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>{savedAddress}</span>
+                </>
+              ) : null}
+            </span>
+          </span>
+        </span>
+        <Button size="sm" aria-expanded={open} onClick={onToggle}>
+          {open ? t("common.cancel") : connected ? t("common.edit") : t("common.connect")}
+        </Button>
+      </div>
+      {open ? (
+        <div className="settingsProvider-editor">
+          <TextField
+            className="settingsProvider-key"
+            icon={Globe}
+            aria-label={t("settings.serverAddress")}
+            placeholder={t("settings.serverAddress")}
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            onKeyDown={onKeyDown}
+            autoFocus
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <Button
+            variant="primary"
+            size="sm"
+            busy={pending}
+            disabled={!address.trim()}
+            onClick={() => void submit()}
+          >
+            {t("common.connect")}
+          </Button>
+          {isServerProvider(server) ? (
+            <TextField
+              id={`settings-${server}-key`}
+              type="password"
+              className="settingsProvider-field"
+              icon={KeyRound}
+              aria-label={t("settings.serverKey")}
+              placeholder={saved?.hasApiKey ? t("settings.serverKeyHint") : t("settings.serverKey")}
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              onKeyDown={onKeyDown}
+              autoComplete="off"
+            />
+          ) : null}
+          {server === "custom" ? (
+            <>
+              <TextField
+                className="settingsProvider-field"
+                icon={Box}
+                aria-label={t("settings.serverModel")}
+                placeholder={t("settings.serverModel")}
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+                onKeyDown={onKeyDown}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <TextField
+                className="settingsProvider-field"
+                icon={RulerDimensionLine}
+                aria-label={t("settings.serverContext")}
+                placeholder={t("settings.serverContext")}
+                inputMode="numeric"
+                value={contextLength}
+                onChange={(event) => setContextLength(event.target.value)}
+                onKeyDown={onKeyDown}
+                autoComplete="off"
+              />
             </>
           ) : null}
           {error ? (

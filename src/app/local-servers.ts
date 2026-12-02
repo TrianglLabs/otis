@@ -5,6 +5,7 @@ import {
 } from "../inference/pair.js"
 import { discoverServerModels, normalizeServerSettings } from "../inference/servers.js"
 import {
+  type LocalServerTab,
   type PairCatalogModel,
   SERVER_INFO,
   SERVER_PROVIDERS,
@@ -20,9 +21,12 @@ export type ServerInput = {
   model?: string
   contextLength?: string
 }
-export type LocalServerInputs = { ollama?: string; lmStudio?: string } & Partial<
-  Record<ServerProvider, ServerInput>
->
+export type LocalServerInputs = {
+  ollama?: string
+  lmStudio?: string
+  /** When set, this server must answer with models or the whole connect fails. */
+  target?: LocalServerTab
+} & Partial<Record<ServerProvider, ServerInput>>
 export type LocalServerConnection = {
   pairEndpoints: PairEndpoints
   servers: Partial<Record<ServerProvider, ServerSettings>>
@@ -34,6 +38,11 @@ export type LocalServerDiscoveryOptions = {
   discoverPair?: typeof discoverPairModels
   discoverServer?: typeof discoverServerModels
 }
+
+const NO_SERVER_ERROR =
+  "No compatible model server was found. Start your local model server and check its address."
+const NO_MODELS_ERROR =
+  "The connected model servers report no available models. Add or load a model and try again."
 
 /** Shared setup transaction input for terminal and desktop; discovery never runs inference. */
 export async function prepareLocalServers(
@@ -83,7 +92,7 @@ export async function prepareLocalServers(
   options.signal?.throwIfAborted()
   const servers: Partial<Record<ServerProvider, ServerSettings>> = {}
   const serverModels: Partial<Record<ServerProvider, ServerCatalogModel[]>> = {}
-  const failed: { server: ServerSettings; error: unknown }[] = []
+  const failed: { provider: ServerProvider; server: ServerSettings; error: unknown }[] = []
   for (const probe of probed) {
     if (!("models" in probe)) {
       failed.push(probe)
@@ -92,17 +101,24 @@ export async function prepareLocalServers(
     servers[probe.provider] = probe.server
     serverModels[probe.provider] = probe.models
   }
+  const target = input.target
+  if (target) {
+    const isPair = target === "ollama" || target === "lmStudio"
+    const models = isPair ? pair?.[target] : serverModels[target]
+    if (!models) {
+      const error = isPair
+        ? pair?.errors.find((entry) => entry.engine === target.toLowerCase())?.error
+        : failed.find((probe) => probe.provider === target)?.error
+      throw error ?? new Error(NO_SERVER_ERROR)
+    }
+    if (!models.length) throw new Error(NO_MODELS_ERROR)
+  }
   const pairModels = [...(pair?.ollama ?? []), ...(pair?.lmStudio ?? [])]
   if (!pair?.ollama && !pair?.lmStudio && !Object.keys(serverModels).length) {
-    if (failed.length) throw failed[0].error
-    throw new Error(
-      "No compatible model server was found. Start your local model server and check its address.",
-    )
+    throw failed[0]?.error ?? new Error(NO_SERVER_ERROR)
   }
   if (!pairModels.length && !Object.values(serverModels).some((models) => models.length)) {
-    throw new Error(
-      "The connected model servers report no available models. Add or load a model and try again.",
-    )
+    throw new Error(NO_MODELS_ERROR)
   }
   // An explicitly authenticated server must never appear connected when its credentials fail.
   const refused = failed.find((probe) => probe.server.apiKey)

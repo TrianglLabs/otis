@@ -20,6 +20,7 @@ export const es: Messages = {
   "common.copy": "Copiar",
   "common.connect": "Conectar",
   "common.save": "Guardar",
+  "common.edit": "Editar",
   "common.loadingModels": "Cargando modelos…",
   "common.recommended": "Recomendado para este equipo",
   "common.cancel": "Cancelar",
@@ -463,8 +464,6 @@ export const es: Messages = {
   "settings.serverContext": "Límite de contexto en tokens, si no se informa",
   "settings.localServersNote":
     "Conecta directamente con {{servers}}. Si usas NVIDIA PAIR, introduce las direcciones de bucle local mostradas en PAIR → Endpoints. Solo se necesita un punto de conexión operativo. Los modelos necesitan al menos 64K de contexto.",
-  "settings.availableModels": "Modelos disponibles",
-  "settings.noServerModels": "Los puntos de conexión no informan de ningún modelo.",
   "settings.models": "Modelos",
   "settings.hostedModelsNote":
     "Los modelos ocultos no aparecen en el selector de modelos. El modelo seleccionado siempre se muestra.",

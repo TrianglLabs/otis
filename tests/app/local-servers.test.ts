@@ -301,4 +301,72 @@ describe("local server coordination", () => {
       ),
     ).rejects.toMatchObject({ name: "AbortError" })
   })
+
+  it("reports a failing targeted server even when another connected server answers", async () => {
+    const healthyOllama = vi.fn(async () => ({
+      ollama: [
+        {
+          provider: "pair" as const,
+          engine: "ollama" as const,
+          id: "qwen3:32b",
+          displayName: "Qwen3 32B",
+          baseURL: "http://127.0.0.1:11434",
+          supportsImageInput: false,
+        },
+      ],
+      errors: [],
+    }))
+    await expect(
+      prepareLocalServers(
+        {
+          ollama: "http://127.0.0.1:11434",
+          omlx: { baseURL: "http://127.0.0.1:9999" },
+          target: "omlx",
+        },
+        {},
+        {
+          discoverPair: healthyOllama,
+          discoverServer: async () => {
+            throw new Error("Could not reach oMLX")
+          },
+        },
+      ),
+    ).rejects.toThrow("Could not reach oMLX")
+    await expect(
+      prepareLocalServers(
+        {
+          ollama: "http://127.0.0.1:11434",
+          omlx: { baseURL: model.baseURL },
+          target: "omlx",
+        },
+        {},
+        {
+          discoverPair: healthyOllama,
+          discoverServer: async () => [],
+        },
+      ),
+    ).rejects.toThrow("no available models")
+    await expect(
+      prepareLocalServers(
+        {
+          lmStudio: "http://127.0.0.1:9998",
+          omlx: { baseURL: model.baseURL },
+          target: "lmStudio",
+        },
+        {},
+        {
+          discoverPair: async () => ({
+            errors: [
+              {
+                engine: "lmstudio" as const,
+                baseURL: "http://127.0.0.1:9998",
+                error: new Error("LM Studio unreachable"),
+              },
+            ],
+          }),
+          discoverServer,
+        },
+      ),
+    ).rejects.toThrow("LM Studio unreachable")
+  })
 })

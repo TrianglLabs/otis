@@ -20,6 +20,7 @@ export const ptBR: Messages = {
   "common.copy": "Copiar",
   "common.connect": "Conectar",
   "common.save": "Salvar",
+  "common.edit": "Editar",
   "common.loadingModels": "Carregando modelos…",
   "common.recommended": "Recomendado para este computador",
   "common.cancel": "Cancelar",
@@ -459,8 +460,6 @@ export const ptBR: Messages = {
   "settings.serverContext": "Limite de contexto em tokens, se não for informado",
   "settings.localServersNote":
     "Conecte diretamente ao {{servers}}. Se usar o NVIDIA PAIR, informe os endereços de loopback mostrados em PAIR → Endpoints. Basta um endpoint funcionar. Os modelos precisam de pelo menos 64K de contexto.",
-  "settings.availableModels": "Modelos disponíveis",
-  "settings.noServerModels": "Os endpoints conectados não informaram modelos.",
   "settings.models": "Modelos",
   "settings.hostedModelsNote":
     "Modelos ocultos ficam fora do seletor de modelos. O modelo selecionado é sempre exibido.",
