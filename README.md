@@ -155,7 +155,7 @@ PowerShell.
       sessions. <code>otis exec</code> runs a turn headlessly for scripts and CI, with plain, JSON, or streaming
       JSONL output.
     </td>
-    <td><img src="docs/otis-cli.png" alt="The Otis terminal interface showing an edit as a diff" width="100%"></td>
+    <td><img src="docs/otis-cli.png" alt="The Otis terminal interface: the braille mark and activity chart, a finished turn with an inline diff and summary table, and the composer" width="100%"></td>
   </tr>
 </table>
 
