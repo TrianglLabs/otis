@@ -21,6 +21,7 @@ export const ptBR: Messages = {
   "common.connect": "Conectar",
   "common.save": "Salvar",
   "common.edit": "Editar",
+  "common.disconnect": "Desconectar",
   "common.loadingModels": "Carregando modelos…",
   "common.recommended": "Recomendado para este computador",
   "common.cancel": "Cancelar",

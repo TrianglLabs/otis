@@ -16,6 +16,7 @@ export const uk: Messages = {
   "common.connect": "Підключити",
   "common.save": "Зберегти",
   "common.edit": "Редагувати",
+  "common.disconnect": "Від'єднати",
   "common.loadingModels": "Завантаження моделей…",
   "common.recommended": "Рекомендовано для цього комп’ютера",
   "common.cancel": "Скасувати",

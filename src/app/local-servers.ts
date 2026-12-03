@@ -24,7 +24,11 @@ export type ServerInput = {
 export type LocalServerInputs = {
   ollama?: string
   lmStudio?: string
-  /** When set, this server must answer with models or the whole connect fails. */
+  /**
+   * The one server being changed. With an address it must answer with models or the connect
+   * fails; without one it is disconnected. The others keep their settings whether or not they
+   * answer now.
+   */
   target?: LocalServerTab
 } & Partial<Record<ServerProvider, ServerInput>>
 export type LocalServerConnection = {
@@ -75,7 +79,8 @@ export async function prepareLocalServers(
       server.apiKey = saved.apiKey
     entries.push([provider, server])
   }
-  if (!requested.ollama && !requested.lmStudio && !entries.length)
+  const target = input.target
+  if (!target && !requested.ollama && !requested.lmStudio && !entries.length)
     throw new Error("Enter at least one local model server endpoint.")
   const discover = options.discoverServer ?? discoverServerModels
   const [pair, ...probed] = await Promise.all([
@@ -94,42 +99,39 @@ export async function prepareLocalServers(
   const serverModels: Partial<Record<ServerProvider, ServerCatalogModel[]>> = {}
   const failed: { provider: ServerProvider; server: ServerSettings; error: unknown }[] = []
   for (const probe of probed) {
-    if (!("models" in probe)) {
-      failed.push(probe)
-      continue
-    }
-    servers[probe.provider] = probe.server
-    serverModels[probe.provider] = probe.models
+    if ("models" in probe) serverModels[probe.provider] = probe.models
+    else failed.push(probe)
+    if ("models" in probe || (target && probe.provider !== target))
+      servers[probe.provider] = probe.server
   }
-  const target = input.target
+  const pairModels = [...(pair?.ollama ?? []), ...(pair?.lmStudio ?? [])]
   if (target) {
     const isPair = target === "ollama" || target === "lmStudio"
     const models = isPair ? pair?.[target] : serverModels[target]
-    if (!models) {
+    const entered = isPair ? requested[target] : input[target]?.baseURL.trim()
+    if (entered && !models) {
+      const engine = target === "lmStudio" ? "lmstudio" : target
       const error = isPair
-        ? pair?.errors.find((entry) => entry.engine === target.toLowerCase())?.error
+        ? pair?.errors.find((entry) => entry.engine === engine)?.error
         : failed.find((probe) => probe.provider === target)?.error
       throw error ?? new Error(NO_SERVER_ERROR)
     }
-    if (!models.length) throw new Error(NO_MODELS_ERROR)
+    if (models?.length === 0) throw new Error(NO_MODELS_ERROR)
+  } else {
+    if (!pair?.ollama && !pair?.lmStudio && !Object.keys(serverModels).length)
+      throw failed[0]?.error ?? new Error(NO_SERVER_ERROR)
+    if (!pairModels.length && !Object.values(serverModels).some((models) => models.length))
+      throw new Error(NO_MODELS_ERROR)
+    // An explicitly authenticated server must never appear connected when its credentials fail.
+    const refused = failed.find((probe) => probe.server.apiKey)
+    if (refused) throw refused.error
   }
-  const pairModels = [...(pair?.ollama ?? []), ...(pair?.lmStudio ?? [])]
-  if (!pair?.ollama && !pair?.lmStudio && !Object.keys(serverModels).length) {
-    throw failed[0]?.error ?? new Error(NO_SERVER_ERROR)
-  }
-  if (!pairModels.length && !Object.values(serverModels).some((models) => models.length)) {
-    throw new Error(NO_MODELS_ERROR)
-  }
-  // An explicitly authenticated server must never appear connected when its credentials fail.
-  const refused = failed.find((probe) => probe.server.apiKey)
-  if (refused) throw refused.error
+  const kept = (engine: "ollama" | "lmStudio") =>
+    requested[engine] && (pair?.[engine] !== undefined || (target && target !== engine))
+      ? { [engine]: requested[engine] }
+      : {}
   return {
-    pairEndpoints: {
-      ...(pair?.ollama !== undefined && requested.ollama ? { ollama: requested.ollama } : {}),
-      ...(pair?.lmStudio !== undefined && requested.lmStudio
-        ? { lmStudio: requested.lmStudio }
-        : {}),
-    },
+    pairEndpoints: { ...kept("ollama"), ...kept("lmStudio") },
     servers,
     pairModels,
     serverModels,

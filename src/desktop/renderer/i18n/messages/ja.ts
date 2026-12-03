@@ -21,6 +21,7 @@ export const ja: Messages = {
   "common.connect": "接続",
   "common.save": "保存",
   "common.edit": "編集",
+  "common.disconnect": "切断",
   "common.loadingModels": "モデルを読み込み中…",
   "common.recommended": "このマシンに推奨",
   "common.cancel": "キャンセル",
