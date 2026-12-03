@@ -701,6 +701,17 @@ describe("OnboardingPage", () => {
       target: "custom",
     })
     expect(screen.queryByLabelText("Address")).toBeNull()
+
+    // Only a connected server offers Disconnect, which sends the others without it.
+    expect(openRow("LM Studio", "Connect").queryByRole("button", { name: "Disconnect" })).toBeNull()
+    fireEvent.click(panel.getByRole("button", { name: "Cancel" }))
+    fireEvent.click(openRow("Ollama", "Edit").getByRole("button", { name: "Disconnect" }))
+    await act(async () => {})
+    expect(api.connectLocalServers).toHaveBeenLastCalledWith({
+      omlx: { baseURL: "http://127.0.0.1:8000", model: "", contextLength: "" },
+      target: "ollama",
+    })
+    expect(screen.queryByLabelText("Address")).toBeNull()
   })
 
   it("Settings offers a key form per hosted provider and saves a Together key", async () => {

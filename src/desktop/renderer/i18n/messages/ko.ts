@@ -21,6 +21,7 @@ export const ko: Messages = {
   "common.connect": "연결",
   "common.save": "저장",
   "common.edit": "편집",
+  "common.disconnect": "연결 해제",
   "common.loadingModels": "모델 불러오는 중…",
   "common.recommended": "이 기기에 권장",
   "common.cancel": "취소",

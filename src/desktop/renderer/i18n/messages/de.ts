@@ -21,6 +21,7 @@ export const de: Messages = {
   "common.connect": "Verbinden",
   "common.save": "Speichern",
   "common.edit": "Bearbeiten",
+  "common.disconnect": "Trennen",
   "common.loadingModels": "Modelle werden geladen…",
   "common.recommended": "Für diesen Rechner empfohlen",
   "common.cancel": "Abbrechen",

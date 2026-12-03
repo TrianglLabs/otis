@@ -21,6 +21,7 @@ export const zhCN: Messages = {
   "common.connect": "连接",
   "common.save": "保存",
   "common.edit": "编辑",
+  "common.disconnect": "断开连接",
   "common.loadingModels": "正在加载模型…",
   "common.recommended": "为此设备推荐",
   "common.cancel": "取消",

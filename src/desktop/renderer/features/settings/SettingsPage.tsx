@@ -806,7 +806,6 @@ function HostedProviderRow({
   const teamChanged = billsTeam && team.trim() !== (teamId ?? "")
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") void submit()
-    if (event.key === "Escape") onToggle()
   }
   const submit = async () => {
     setError(undefined)
@@ -898,8 +897,8 @@ function HostedProviderRow({
 
 /**
  * One local model server as a settings row, matching HostedProviderRow: its mark, name, and
- * connection state, with Connect or Edit opening an inline editor beneath the row. Saving probes
- * the edited server alongside any other connected servers and closes the editor on success.
+ * connection state, with Connect or Edit opening an inline editor beneath the row. Connect checks
+ * the edited server, Disconnect removes it, and either closes the editor on success.
  */
 function LocalServerRow({
   server,
@@ -928,7 +927,7 @@ function LocalServerRow({
   const [apiKey, setApiKey] = useState("")
   const [model, setModel] = useState(saved?.model ?? "")
   const [contextLength, setContextLength] = useState(saved?.contextLength?.toString() ?? "")
-  const [pending, setPending] = useState(false)
+  const [pending, setPending] = useState<"connect" | "disconnect">()
   const [error, setError] = useState<string>()
   // Each open starts from what is saved (or the default); unsaved edits and typed keys leave on close.
   useEffect(() => {
@@ -940,18 +939,13 @@ function LocalServerRow({
     setContextLength(saved?.contextLength?.toString() ?? "")
   }, [open, savedAddress, defaultAddress, saved?.model, saved?.contextLength])
   const onKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") void submit()
-    if (event.key === "Escape") onToggle()
+    if (event.key === "Enter" && address.trim()) void save("connect")
   }
-  const submit = async () => {
-    if (!address.trim()) return
+  // The other servers go along as saved; this one with its edits, or left out to disconnect it.
+  const save = async (action: "connect" | "disconnect") => {
     setError(undefined)
-    setPending(true)
-    const payload: LocalServerInputs = {
-      ...(pairEndpoints.ollama ? { ollama: pairEndpoints.ollama } : {}),
-      ...(pairEndpoints.lmStudio ? { lmStudio: pairEndpoints.lmStudio } : {}),
-      target: server,
-    }
+    setPending(action)
+    const payload: LocalServerInputs = { ...pairEndpoints, target: server }
     for (const [provider, entry] of Object.entries(servers)) {
       if (!isServerProvider(provider) || !entry) continue
       payload[provider] = {
@@ -960,22 +954,21 @@ function LocalServerRow({
         contextLength: entry.contextLength?.toString() ?? "",
       }
     }
-    if (isServerProvider(server)) {
+    if (action === "disconnect") delete payload[server]
+    else if (isServerProvider(server)) {
       payload[server] = {
         baseURL: address,
         ...(apiKey ? { apiKey } : {}),
         ...(server === "custom" ? { model, contextLength } : {}),
       }
-    } else {
-      payload[server] = address
-    }
+    } else payload[server] = address
     try {
       const result = await api.connectLocalServers(payload)
       if (!result.ok) return setError(result.reason)
       setApiKey("")
       onToggle()
     } finally {
-      setPending(false)
+      setPending(undefined)
     }
   }
   return (
@@ -1019,12 +1012,22 @@ function LocalServerRow({
           <Button
             variant="primary"
             size="sm"
-            busy={pending}
-            disabled={!address.trim()}
-            onClick={() => void submit()}
+            busy={pending === "connect"}
+            disabled={!address.trim() || pending === "disconnect"}
+            onClick={() => void save("connect")}
           >
             {t("common.connect")}
           </Button>
+          {connected ? (
+            <Button
+              size="sm"
+              busy={pending === "disconnect"}
+              disabled={pending === "connect"}
+              onClick={() => void save("disconnect")}
+            >
+              {t("common.disconnect")}
+            </Button>
+          ) : null}
           {isServerProvider(server) ? (
             <TextField
               id={`settings-${server}-key`}

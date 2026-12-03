@@ -369,4 +369,68 @@ describe("local server coordination", () => {
       ),
     ).rejects.toThrow("LM Studio unreachable")
   })
+
+  it("keeps the other saved servers when only the targeted one answers", async () => {
+    const custom = { baseURL: "http://127.0.0.1:9000", model: "local", contextLength: "65536" }
+    const connection = await prepareLocalServers(
+      {
+        ollama: "http://127.0.0.1:11434",
+        omlx: { baseURL: model.baseURL },
+        custom,
+        target: "omlx",
+      },
+      { custom: { baseURL: custom.baseURL, apiKey: "saved-key" } },
+      {
+        discoverPair: async () => ({
+          errors: [
+            {
+              engine: "ollama" as const,
+              baseURL: "http://127.0.0.1:11434",
+              error: new Error("Ollama is off"),
+            },
+          ],
+        }),
+        discoverServer: async (provider) => {
+          if (provider === "custom") throw new Error("Custom server is off")
+          return [model]
+        },
+      },
+    )
+
+    expect(connection.pairEndpoints).toEqual({ ollama: "http://127.0.0.1:11434" })
+    expect(connection.servers).toEqual({
+      omlx: { baseURL: model.baseURL },
+      custom: {
+        baseURL: custom.baseURL,
+        apiKey: "saved-key",
+        model: "local",
+        contextLength: 65536,
+      },
+    })
+    expect(connection.serverModels).toEqual({ omlx: [model] })
+  })
+
+  it("disconnects the targeted server, the last one included, without probing it", async () => {
+    const probe = vi.fn(async () => [model])
+    const custom = { baseURL: "http://127.0.0.1:9000", model: "local", contextLength: "65536" }
+
+    const remaining = await prepareLocalServers(
+      { custom, target: "omlx" },
+      { omlx: { baseURL: model.baseURL }, custom: { baseURL: custom.baseURL } },
+      { discoverPair, discoverServer: probe },
+    )
+    expect(remaining.servers).toEqual({
+      custom: { baseURL: custom.baseURL, model: "local", contextLength: 65536 },
+    })
+    expect(probe).toHaveBeenCalledTimes(1)
+    expect(probe).toHaveBeenCalledWith("custom", expect.anything(), expect.anything())
+
+    await expect(
+      prepareLocalServers({ target: "lmStudio" }, {}, { discoverPair, discoverServer: probe }),
+    ).resolves.toEqual({ pairEndpoints: {}, servers: {}, pairModels: [], serverModels: {} })
+    // Without a target, an empty form is still a mistake to report.
+    await expect(prepareLocalServers({}, {}, { discoverPair, discoverServer })).rejects.toThrow(
+      "Enter at least one local model server endpoint.",
+    )
+  })
 })

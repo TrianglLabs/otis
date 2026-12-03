@@ -14,6 +14,7 @@ export const en = {
   "common.connect": "Connect",
   "common.save": "Save",
   "common.edit": "Edit",
+  "common.disconnect": "Disconnect",
   "common.loadingModels": "Loading models…",
   "common.recommended": "Recommended for this machine",
   "common.cancel": "Cancel",
