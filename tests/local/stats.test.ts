@@ -149,11 +149,12 @@ describe("calculateLocalStats", () => {
       cachedPromptTokens: 0,
       cacheReportedPromptTokens: 0,
     }
+    // Each keeps the serving model's id, whose organization names the vendor for its logo.
     expect(stats.modelUsage).toEqual({
-      "together model": { hosted: true, ...usage },
-      "baseten model": { hosted: true, ...usage },
-      "primeintellect model": { hosted: true, ...usage },
-      "local model": { hosted: false, ...usage },
+      "together model": { hosted: true, model: "together/model", ...usage },
+      "baseten model": { hosted: true, model: "baseten/model", ...usage },
+      "primeintellect model": { hosted: true, model: "primeintellect/model", ...usage },
+      "local model": { hosted: false, model: "local/model", ...usage },
     })
     expect(stats.achievements).toMatchObject({
       "hosted-model": { at: localISO(now, 1), count: 1 },

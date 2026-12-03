@@ -13,13 +13,21 @@ The model vendor logos in `src/desktop/renderer/assets/vendors/` are unmodified 
 [LobeHub Icons](https://github.com/lobehub/lobe-icons) 1.106.0 (`@lobehub/icons-static-svg`), except
 these, which the set lacks or carries in an older form:
 
-- `amazon.svg`: AWS's 2025 logo, from
-  [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Amazon_Web_Services_2025.svg), its dark ink
+- `amazon.svg`: Amazon's logo, from
+  [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Amazon_icon.svg) (public domain), its black
   set to follow the theme.
 - `conway.svg`: Conway Research's mark, from its website, in the theme's ink.
+- `elorian.svg`: Elorian's mark, from its website, in the theme's ink.
+- `kt.svg`: KT's logo, from
+  [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:KT_Corp_2D_logo.svg) (public domain), its
+  black set to follow the theme.
 - `moondream.svg`: Moondream's logo, from its website, in the theme's ink.
+- `motif.png`: Motif Technologies' Hugging Face avatar, cropped to its mark.
+- `nexagi.png`, `ornith.webp` and `ricursive.webp`: the companies' Hugging Face avatars.
 - `openrouter.svg`: OpenRouter's glyph, from its brand assets (see below).
-- `ornith.webp` and `ricursive.webp`: the companies' Hugging Face avatars.
+- `particle.svg`: Particle AI's mark, from its website's logo, in the theme's ink.
+- `prism.svg`: PrismML's mark, from its website's logo, in the theme's ink.
+- `radixark.svg`: RadixArk's mark, from its website's logo.
 - `thinkingmachines.svg`: drawn after Thinking Machines' own mark.
 - `writer.svg`: Writer's logo, from its website, wrapped to take the theme's ink.
 
