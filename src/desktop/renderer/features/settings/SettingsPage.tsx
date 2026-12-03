@@ -1725,6 +1725,7 @@ function UsageStats({ stats }: { stats: LocalStats | undefined }) {
               .map(
                 ({
                   name,
+                  model,
                   hosted,
                   promptTokens,
                   completionTokens,
@@ -1739,7 +1740,10 @@ function UsageStats({ stats }: { stats: LocalStats | undefined }) {
                       { "--usage-share": `${(total / models[0].total) * 100}%` } as CSSProperties
                     }
                   >
-                    <VendorMark vendor={modelVendor({ displayName: name })} label={name} />
+                    <VendorMark
+                      vendor={modelVendor({ id: model, displayName: name })}
+                      label={name}
+                    />
                     <span className="settingsUsage-modelName" title={name}>
                       {name}
                     </span>

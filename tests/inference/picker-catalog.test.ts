@@ -1266,6 +1266,12 @@ describe("model vendors", () => {
     expect(vendor("baseten/joey-1", "Joey 1")?.id).toBe("baseten")
     expect(vendor("aion-labs/aion-2.0", "Aion 2.0")?.id).toBe("aionlabs")
     expect(vendor("prism-ml/bonsai-8b", "Bonsai 8B")?.name).toBe("PrismML")
+    expect(vendor("elorian/glimpse", "Elorian: Glimpse")?.id).toBe("elorian")
+    expect(vendor("radixark/daisyrose-27b", "RadixArk: DaisyRose 27B")?.id).toBe("radixark")
+    // Amazon's models beyond Nova have no family to go by; the organization still names Amazon.
+    expect(vendor("amazon/ergo-1.0", "Amazon Ergo")?.id).toBe("amazon")
+    // OpenRouter's always-latest aliases put a tilde before the organization.
+    expect(vendor("~unbiased/pareto-latest", "Pareto Latest")?.id).toBe("unbiased")
   })
 
   it("falls back to the model family where the id names no organization, and to usage names", () => {
@@ -1283,6 +1289,10 @@ describe("model vendors", () => {
     expect(vendor("accounts/fireworks/models/ember-1", "Ember 1")?.id).toBe("fireworks")
     expect(vendor(undefined, "Ripple 65B")?.id).toBe("ricursive")
     expect(vendor(undefined, "Palmyra X6")?.id).toBe("writer")
+    expect(vendor("accounts/fireworks/models/glimpse", "Glimpse")?.id).toBe("elorian")
+    expect(vendor(undefined, "DaisyRose 27B")?.id).toBe("radixark")
+    expect(vendor("accounts/fireworks/models/nex-n2p5-pro", "Nex N2.5 Pro")?.id).toBe("nexagi")
+    expect(vendor(undefined, "Particle-1")?.id).toBe("particle")
   })
 
   it("leaves a model of no known vendor unknown", () => {

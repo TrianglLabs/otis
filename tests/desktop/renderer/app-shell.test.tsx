@@ -996,6 +996,59 @@ describe("AppShell settings navigation", () => {
     expect(screen.queryByRole("region", { name: "Usage" })).toBeNull()
   })
 
+  it("marks each model in usage by the vendor its id names, as the picker does", async () => {
+    const usage = (promptTokens: number, model?: string) => ({
+      hosted: true,
+      ...(model ? { model } : {}),
+      promptTokens,
+      completionTokens: 0,
+      totalTokens: promptTokens,
+      cachedPromptTokens: 0,
+      cacheReportedPromptTokens: 0,
+    })
+    await renderApp(
+      fakeApi({
+        getSnapshot: vi.fn(async () => ({
+          ...SNAPSHOT,
+          stats: {
+            streak: 1,
+            totalTokens: 600,
+            sessionCount: 3,
+            avgTokensPerSession: 200,
+            avgSessionSeconds: 60,
+            activeDays: 1,
+            promptTokens: 600,
+            completionTokens: 0,
+            cachedPromptTokens: 0,
+            cacheReportedPromptTokens: 0,
+            todayTokens: 600,
+            recentActivity: [],
+            modelUsage: {
+              // No family names Ergo; only the id's organization says it is Amazon's.
+              "Amazon Ergo": usage(300, "amazon/ergo-1.0"),
+              "RadixArk: DaisyRose 27B": usage(200, "radixark/daisyrose-27b"),
+              "Mystery 7B": usage(100),
+            },
+            achievements: {},
+          },
+        })),
+      }),
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Usage" }))
+
+    const rows = [...document.querySelectorAll(".settingsUsage-model")]
+    expect(rows.map((row) => row.querySelector(".settingsUsage-modelName")?.textContent)).toEqual([
+      "Amazon Ergo",
+      "RadixArk: DaisyRose 27B",
+      "Mystery 7B",
+    ])
+    const marks = rows.map((row) => row.querySelector(".vendorMark"))
+    expect(marks[0]?.classList.contains("vendorMark-letter")).toBe(false)
+    expect(marks[1]?.tagName).toBe("IMG")
+    expect(marks[2]?.classList.contains("vendorMark-letter")).toBe(true)
+  })
+
   it("shows achievements with fresh marks and dots, and announces later unlocks", async () => {
     let emit!: (event: DesktopEvent) => void
     const fresh: AchievementId[] = ["night-owl"]

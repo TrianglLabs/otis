@@ -110,7 +110,7 @@ export const VENDORS = {
   cohere: { name: "Cohere", orgs: ["cohere", "coherelabs"], families: /^(command|aya)\b/ },
   conway: { name: "Conway Research", orgs: ["conwayresearch"], families: /^(underdog|saluki)\b/ },
   deepseek: { name: "DeepSeek", orgs: ["deepseek", "deepseek-ai"], families: /^deepseek/ },
-  elorian: { name: "Elorian", orgs: ["elorian"] },
+  elorian: { name: "Elorian", orgs: ["elorian"], families: /^glimpse\b/ },
   fireworks: { name: "Fireworks AI", orgs: ["fireworks"], families: /^ember\b/ },
   google: { name: "Google", orgs: ["google"], families: /^(gemini|gemma)/ },
   ibm: { name: "IBM", orgs: ["ibm", "ibm-granite"], families: /^granite\b/ },
@@ -134,19 +134,19 @@ export const VENDORS = {
   moonshot: { name: "Moonshot AI", orgs: ["moonshotai"], families: /^(kimi|moonshot)/ },
   morph: { name: "Morph", orgs: ["morph", "morphllm"], families: /^morph\b/ },
   motif: { name: "Motif Technologies", orgs: ["motif-technologies"], families: /^motif\b/ },
-  nexagi: { name: "Nex AGI", orgs: ["nex-agi"] },
+  nexagi: { name: "Nex AGI", orgs: ["nex-agi"], families: /^nex[- ]n\d/ },
   nousresearch: { name: "Nous Research", orgs: ["nousresearch"], families: /^hermes\b/ },
   nvidia: { name: "NVIDIA", orgs: ["nvidia"], families: /^nemotron/ },
   openai: { name: "OpenAI", orgs: ["openai"], families: /^(gpt|chatgpt|o[134])\b/ },
   openrouter: { name: "OpenRouter", orgs: ["openrouter"] },
   ornith: { name: "Ornith", orgs: ["ornith-ai"], families: /^ornith\b/ },
-  particle: { name: "Particle AI", orgs: ["particle-ai"] },
+  particle: { name: "Particle AI", orgs: ["particle-ai"], families: /^particle-\d/ },
   perceptron: { name: "Perceptron", orgs: ["perceptron"] },
   perplexity: { name: "Perplexity", orgs: ["perplexity", "perplexity-ai"], families: /^sonar\b/ },
   poolside: { name: "Poolside", orgs: ["poolside"], families: /^(laguna|malibu)\b/ },
   prism: { name: "PrismML", orgs: ["prism-ml"], families: /^(ternary-)?bonsai\b/ },
   qwen: { name: "Qwen", orgs: ["qwen"], families: /^(qwen|qwq)/ },
-  radixark: { name: "RadixArk", orgs: ["radixark"] },
+  radixark: { name: "RadixArk", orgs: ["radixark"], families: /^daisyrose\b/ },
   reflection: { name: "Reflection", orgs: ["reflection"], families: /^beam\b/ },
   reka: { name: "Reka", orgs: ["reka", "rekaai"], families: /^reka\b/ },
   relace: { name: "Relace", orgs: ["relace"] },
@@ -177,7 +177,11 @@ const VENDOR_IDS = Object.keys(VENDORS) as VendorId[]
  */
 export function modelVendor(model: { id?: string; displayName: string }): ModelVendor | undefined {
   const segments = model.id?.split("/") ?? []
-  const org = segments.length > 1 && segments[0] !== "accounts" ? segments[0].toLowerCase() : ""
+  // OpenRouter's "latest" aliases put a tilde before the organization.
+  const org =
+    segments.length > 1 && segments[0] !== "accounts"
+      ? segments[0].replace(/^~/, "").toLowerCase()
+      : ""
   const byOrg = VENDOR_IDS.find((id) => VENDORS[id].orgs.includes(org))
   if (byOrg) return { id: byOrg, name: VENDORS[byOrg].name }
   const candidates = [segments.at(-1) ?? "", model.displayName].map((text) => text.toLowerCase())

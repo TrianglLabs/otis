@@ -54,8 +54,11 @@ export type LocalStats = UsageTotals & {
   activeDays: number
   todayTokens: number
   recentActivity: LocalUsageDay[]
-  /** By picker name; usage recorded before models were noted is left out. */
-  modelUsage: Record<string, UsageTotals & { hosted: boolean }>
+  /**
+   * By picker name, with the serving model's id when usage recorded it, whose organization names
+   * the vendor where the picker name does not. Usage recorded before models were noted is left out.
+   */
+  modelUsage: Record<string, UsageTotals & { hosted: boolean; model?: string }>
   /** Earned achievements only; the rest are locked. */
   achievements: Partial<Record<AchievementId, Achievement>>
 }
@@ -180,6 +183,7 @@ export async function calculateLocalStats(
         if (name) {
           modelUsage[name] = {
             hosted: isHostedProvider(event.provider),
+            model: event.model,
             ...addUsage(modelUsage[name] ?? emptyUsage(), usage),
           }
           const owner = event.promptId ?? running
