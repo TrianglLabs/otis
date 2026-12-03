@@ -358,25 +358,22 @@ export function desktopCall(runtime: DesktopRuntime) {
     },
     connectLocalServers: (endpoints: unknown) => {
       const text = (value: unknown) => value === undefined || typeof value === "string"
+      const pair = (value: unknown) => value === "ollama" || value === "lmStudio"
       const valid =
         isRecord(endpoints) &&
-        Object.entries(endpoints).every(([key, value]) =>
-          key === "target"
-            ? value === undefined ||
-              value === "ollama" ||
-              value === "lmStudio" ||
-              isServerProvider(value)
-            : isServerProvider(key)
-              ? value === undefined ||
-                (isRecord(value) &&
-                  typeof value.baseURL === "string" &&
-                  Object.entries(value).every(
-                    ([field, entry]) =>
-                      ["baseURL", "apiKey", "model", "contextLength"].includes(field) &&
-                      text(entry),
-                  ))
-              : ["ollama", "lmStudio"].includes(key) && text(value),
-        )
+        Object.entries(endpoints).every(([key, value]) => {
+          if (key === "target") return value === undefined || pair(value) || isServerProvider(value)
+          if (!isServerProvider(key)) return pair(key) && text(value)
+          return (
+            value === undefined ||
+            (isRecord(value) &&
+              typeof value.baseURL === "string" &&
+              Object.entries(value).every(
+                ([field, entry]) =>
+                  ["baseURL", "apiKey", "model", "contextLength"].includes(field) && text(entry),
+              ))
+          )
+        })
       if (!valid) throw new Error("Invalid local server settings.")
       return runtime.connectLocalServers(endpoints as LocalServerInputs)
     },

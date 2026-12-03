@@ -499,6 +499,30 @@ describe("DesktopRuntime subagents", () => {
     expect(snapshot.pairConfigured).toBe(true)
     expect(snapshot.pairEndpoints).toEqual({ ollama: "http://127.0.0.1:11434" })
     expect((await loadLocalSettings()).pairEndpoints).toEqual({ ollama: "http://127.0.0.1:11434" })
+
+    // The window's input is checked before it reaches the runtime.
+    const call = desktopCall(runtime)
+    for (const endpoints of [
+      null,
+      { target: "pair" },
+      { pair: "http://127.0.0.1:11434" },
+      { ollama: 11434 },
+      { omlx: "http://127.0.0.1:8000" },
+      { omlx: { baseURL: "http://127.0.0.1:8000", token: "secret" } },
+      { custom: { model: "qwen3" } },
+    ]) {
+      expect(() => call("connectLocalServers", [endpoints])).toThrow(
+        "Invalid local server settings.",
+      )
+    }
+    discoverPair.mockResolvedValueOnce({ errors: [] } as never)
+    await expect(
+      call("connectLocalServers", [{ lmStudio: "http://127.0.0.1:1234", target: "lmStudio" }]),
+    ).resolves.toEqual({
+      ok: false,
+      reason:
+        "No compatible model server was found. Start your local model server and check its address.",
+    })
     await runtime.shutdown()
   })
 
