@@ -322,7 +322,7 @@ async function runDesktopUiChecks() {
   const settingsTabs = Array.from(
     document.querySelectorAll<HTMLButtonElement>('.settingsSidebar [role="tab"]'),
   )
-  assert(settingsTabs.length === 6, "Settings sidebar does not list every section")
+  assert(settingsTabs.length === 7, "Settings sidebar does not list every section")
   assert(!document.querySelector(".settingsPage-header h1"), "Settings still has a title wordmark")
   assert(settingsSidebar.width >= 160, "Settings sidebar is too narrow")
   assert(
@@ -398,7 +398,7 @@ async function runDesktopUiChecks() {
     )
   }
   // Usage has a tab of its own: the activity bars, the capped model list, and the day highlight.
-  settingsTabs[4].click()
+  settingsTabs[5].click()
   await until(
     () => document.querySelectorAll(".settingsUsage-bar").length === 30,
     "Usage tab did not show the activity bars",
@@ -447,7 +447,7 @@ async function runDesktopUiChecks() {
   await checkLocalServerFields("settings")
   await pause()
   await nativeInput({ screenshot: true, screenshotName: "settings-local-servers" })
-  settingsTabs[5].click()
+  settingsTabs[6].click()
   await until(
     () => document.querySelectorAll(".achievement").length === 12,
     "Achievements tab did not list every medal",
@@ -456,7 +456,7 @@ async function runDesktopUiChecks() {
     document.querySelectorAll('.achievement[data-new="true"]').length === 2,
     "Fresh achievements are not marked new",
   )
-  settingsTabs[1].click()
+  settingsTabs[2].click()
   await until(() => !!document.querySelector("#settings-skill-url"), "Extensions tab did not open")
   ;[...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
     .find((tab) => tab.textContent === "Memory")
@@ -467,7 +467,7 @@ async function runDesktopUiChecks() {
         .length === 3,
     "Extensions tab does not list remembered facts",
   )
-  settingsTabs[2].click()
+  settingsTabs[3].click()
   await until(() => !!document.querySelector(".themeGrid"), "Appearance tab did not open")
   assert(
     element(".settingsPage-title").textContent === "Appearance",
@@ -480,7 +480,7 @@ async function runDesktopUiChecks() {
   )
   assert(
     element('.settingsPage [role="tabpanel"]').getAttribute("aria-labelledby") ===
-      settingsTabs[2].id,
+      settingsTabs[3].id,
     "Settings panel is not labelled by its active tab",
   )
   await pause()

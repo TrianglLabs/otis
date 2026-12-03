@@ -260,22 +260,28 @@
   cursor: default;
 }
 
+/* Each day's bar fades down into the chart; hovered, it lights up whole. */
 .settingsUsage-bar {
   display: block;
   width: 100%;
   height: max(3px, var(--usage-level));
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--accent) 72%, var(--bg-surface));
-  transition: background var(--motion);
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--accent) 45%, var(--bg-surface)),
+    var(--accent)
+  );
+  opacity: 0.85;
+  transition: opacity var(--motion);
 }
 
 .settingsUsage-barSlot[data-empty="true"] .settingsUsage-bar {
-  background: var(--border);
+  background: var(--bg-track);
 }
 
 .settingsUsage-barSlot:hover .settingsUsage-bar,
 .settingsUsage-barSlot:focus-visible .settingsUsage-bar {
-  background: var(--accent);
+  opacity: 1;
 }
 
 .settingsUsage-barSlot:focus-visible {
@@ -417,12 +423,17 @@
   text-align: right;
 }
 
+/* The share bar in the vendor's color, as in Model comparison's ranking. */
 .settingsUsage-modelBar {
   grid-column: 1 / -1;
-  height: 4px;
-  margin-top: 6px;
+  height: 6px;
+  margin-top: 8px;
   border-radius: var(--radius-pill);
-  background: linear-gradient(to right, var(--accent) var(--usage-share), var(--border) 0);
+  background: linear-gradient(
+    to right,
+    var(--vendor, var(--accent)) var(--usage-share),
+    var(--bg-track) var(--usage-share)
+  );
 }
 
 .settingsUsage-band > .btn {
@@ -488,9 +499,12 @@
   height: 100%;
 }
 
+/* Dotted, as on Model comparison's chart. */
 .settingsUsage-grid {
   stroke: var(--hairline);
   stroke-width: 1;
+  stroke-dasharray: 1 4;
+  stroke-linecap: round;
 }
 
 .settingsUsage-crosshair {
@@ -1061,4 +1075,331 @@ svg.settingsProvider-mark {
 
 .settingsModels-vendor + .settingsRow {
   border-top: none;
+}
+
+/* A model's info button sits beside its switch, not between the name and the switch. */
+.settingsModels-info {
+  margin-left: auto;
+}
+
+/*
+ * Model comparison: the Pareto chart open on the page, then Best for and the ranking in quiet
+ * panels. Each model carries its vendor's color in --vendor, set by a vendor-<id> class.
+ */
+.settingsCompare {
+  gap: 28px;
+}
+
+.vendor-anthropic {
+  --vendor: #d97757;
+}
+.vendor-openai {
+  --vendor: var(--text);
+}
+.vendor-google {
+  --vendor: #34a853;
+}
+.vendor-meta {
+  --vendor: #0866ff;
+}
+.vendor-deepseek {
+  --vendor: #4d6bfe;
+}
+.vendor-qwen {
+  --vendor: #8b5cf6;
+}
+.vendor-moonshot {
+  --vendor: #60a5fa;
+}
+.vendor-zai {
+  --vendor: #22d3ee;
+}
+.vendor-xai {
+  --vendor: #a1a1aa;
+}
+.vendor-mistral {
+  --vendor: #fa520f;
+}
+.vendor-minimax {
+  --vendor: #f43f5e;
+}
+.vendor-amazon {
+  --vendor: #ff9900;
+}
+.vendor-nvidia {
+  --vendor: #76b900;
+}
+.vendor-thinkingmachines {
+  --vendor: #e879f9;
+}
+.vendor-inclusionai {
+  --vendor: #2dd4bf;
+}
+
+.settingsCompare-heading {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.settingsPareto {
+  margin: 0;
+}
+
+.settingsPareto-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.settingsPareto-title {
+  color: var(--text);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+/* The score toggle keeps its width; squeezed, its pill would overhang the last tab. */
+.settingsPareto-head .tabStrip {
+  flex-shrink: 0;
+}
+
+.settingsPareto svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+/* Dotted rules for the scores only, as the eye reads up the chart, not across. */
+.settingsPareto-grid {
+  stroke: var(--hairline);
+  stroke-dasharray: 1 4;
+  stroke-linecap: round;
+}
+
+.settingsPareto-tick,
+.settingsPareto-axis {
+  fill: var(--text-dim);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settingsPareto-axis {
+  font-size: 11px;
+}
+
+.settingsPareto-front {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+/* The tip sits on the picked dot, as the Usage charts' tips sit on their crosshair. */
+.settingsPareto-canvas {
+  position: relative;
+}
+
+.settingsPareto-canvas.picking {
+  cursor: pointer;
+}
+
+.settingsPareto-tip {
+  margin-top: -18px;
+}
+
+.settingsPareto-dot {
+  fill: var(--vendor, var(--text-dim));
+  opacity: 0.5;
+}
+
+.settingsPareto-dot.front {
+  opacity: 1;
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+
+.settingsPareto-dot.picked {
+  opacity: 1;
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+.settingsPareto-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.settingsPareto-label .vendorMark {
+  width: 11px;
+  height: 11px;
+}
+
+/* A name a little wider than its estimate draws past its box rather than clip. */
+.settingsPareto foreignObject {
+  overflow: visible;
+}
+
+.settingsPareto figcaption {
+  margin-top: 4px;
+}
+
+/* Best for: two columns of rows, an area of work and the model you can use that leads it. */
+.settingsBest,
+.settingsBoard {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 24px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-elev) 60%, transparent);
+}
+
+.settingsBest {
+  gap: 10px;
+}
+
+.settingsBest-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 32px;
+}
+
+.settingsBest-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settingsBest-area {
+  color: var(--text-dim);
+}
+
+.settingsBest-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.settingsBest-row:hover .settingsBest-model {
+  color: var(--accent);
+}
+
+/* The ranking: rank, model, the chart's score as a bar in the vendor's color, then the rest. */
+/* The rows sit flush, a rule between each; space only around the heading and the note. */
+.settingsBoard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.settingsBoard > .settingsForm-note {
+  margin-top: 10px;
+}
+
+.settingsCompare-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) minmax(120px, 200px) 64px 84px;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  /* Square, or a button's corner radius bends the rule between rows at its ends. */
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.settingsCompare-row > span:nth-child(n + 4) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.settingsCompare-rank {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.settingsCompare-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.settingsCompare-name {
+  display: flex;
+  align-items: center;
+}
+
+.settingsCompare-row:hover .settingsCompare-name {
+  color: var(--accent);
+}
+
+.settingsCompare-score {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settingsCompare-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--vendor, var(--accent)) var(--fill),
+    var(--bg-track) var(--fill)
+  );
+}
+
+.settingsCompare-score strong {
+  min-width: 32px;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.settingsCompare-colhead {
+  min-height: 0;
+  padding: 6px 0;
+  border-top: none;
+  color: var(--text-dim);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: default;
 }

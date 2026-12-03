@@ -2,6 +2,7 @@ import {
   Award,
   Box,
   ChartNoAxesColumnDecreasing,
+  ChartScatter,
   Check,
   ChevronDown,
   ChevronRight,
@@ -13,6 +14,7 @@ import {
   FileText,
   Globe,
   Import,
+  Info,
   KeyRound,
   Laptop,
   NotebookPen,
@@ -32,7 +34,11 @@ import {
   useState,
 } from "react"
 import type { LocalServerInputs } from "../../../../app/local-servers.js"
-import type { ModelPickerChoice } from "../../../../inference/picker-catalog.js"
+import type {
+  HostedPickerChoice,
+  LocalPickerChoice,
+  ModelPickerChoice,
+} from "../../../../inference/picker-catalog.js"
 import {
   filterModelPickerItems,
   groupByVendor,
@@ -42,13 +48,18 @@ import {
 import {
   HOSTED_PROVIDER_INFO,
   HOSTED_PROVIDERS,
+  type HostedModel,
   type HostedProvider,
   isHostedProvider,
   isServerProvider,
   type LocalServerTab,
   localServerNames,
   localServerTabs,
+  type ModelScores,
+  SCORE_AREAS,
+  type ScoreArea,
   SERVER_INFO,
+  scoreKey,
 } from "../../../../inference/types.js"
 import type { LocalStats, LocalUsageDay } from "../../../../local/stats.js"
 import type { ToolActivityKind } from "../../../../tools/activity.js"
@@ -77,12 +88,12 @@ import { Icon, ProviderMark, RetentionBadge, VendorMark } from "../../components
 import { CubeLoader } from "../../components/OtisMark.js"
 import { TabStrip } from "../../components/TabStrip.js"
 import { TextField } from "../../components/TextField.js"
-import { formatTokenCount, usageBreakdown } from "../../format.js"
+import { formatTokenCount, formatUsd, usageBreakdown } from "../../format.js"
 import { LANGUAGE_OPTIONS, useI18n } from "../../i18n/index.js"
 import type { MessageKey } from "../../i18n/messages/en.js"
 import { useDesktop, useDesktopSelector, useDesktopState } from "../../runtime.js"
 import { AchievementsTab } from "../achievements/Achievements.js"
-import { ModelDetail } from "../models/ModelPicker.js"
+import { hasModelCard, ModelCardDialog, ModelDetail, scoreOf } from "../models/ModelPicker.js"
 
 /**
  * Mirrors THEME_NAMES in src/local/settings.ts, with each theme's label; that module reads the
@@ -124,6 +135,7 @@ const INSTALL_COMMANDS = {
 
 const SETTINGS_TABS = {
   providers: { label: "settings.inference", icon: Cpu },
+  compare: { label: "settings.compare", icon: ChartScatter },
   extensions: { label: "settings.extensions", icon: Puzzle },
   appearance: { label: "settings.appearance", icon: Palette },
   general: { label: "settings.general", icon: SlidersHorizontal },
@@ -293,6 +305,8 @@ export function SettingsPage({
     if (!open) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
+      // A model card open over Settings closes first.
+      if (event.target instanceof Element && event.target.closest(".modelCardDialog")) return
       event.stopPropagation()
       onClose()
     }
@@ -457,6 +471,10 @@ export function SettingsPage({
                   hiddenModels={state.hiddenModels}
                 />
               </>
+            ) : null}
+
+            {activeTab === "compare" ? (
+              <ModelComparison openrouter={state.hostedConfigured.openrouter} />
             ) : null}
 
             {activeTab === "usage" ? <UsageStats stats={state.stats} /> : null}
@@ -1094,9 +1112,12 @@ function ModelVisibilitySettings({
   const { api } = useDesktop()
   const { t } = useI18n()
   const [catalogs, setCatalogs] = useState<ModelCatalogs>()
+  const [scores, setScores] = useState<ModelScores>()
   const [failed, setFailed] = useState(false)
   const [chosen, setChosen] = useState<CatalogProvider>()
   const [query, setQuery] = useState("")
+  // The model whose card stands in for the list.
+  const [detailId, setDetailId] = useState<string>()
   const providers: CatalogProvider[] = [
     ...HOSTED_PROVIDERS.filter((provider) => configured[provider]),
     "local",
@@ -1115,6 +1136,10 @@ function ModelVisibilitySettings({
           available: true,
           active: false,
         }))
+  const detail = models.find(
+    (model): model is LocalPickerChoice | HostedPickerChoice =>
+      model.id === detailId && hasModelCard(model),
+  )
   const matches = filterModelPickerItems(models, query)
   const groups = groupByVendor(matches)
   const rows = groups.flatMap(({ vendor, rows: group }) => group.map((item) => ({ vendor, item })))
@@ -1131,10 +1156,18 @@ function ModelVisibilitySettings({
         if (!cancelled) setFailed(true)
       },
     )
+    // Optional, and OpenRouter's: without them, the rows and cards go without scores.
+    if (configured.openrouter)
+      void api.listModelScores().then(
+        (result) => {
+          if (!cancelled) setScores(result)
+        },
+        () => {},
+      )
     return () => {
       cancelled = true
     }
-  }, [api, keyed])
+  }, [api, keyed, configured.openrouter])
   // Nothing to hide: no key, and no local model this machine can run.
   if (providers.length === 1 && catalogs?.local.length === 0) return null
   const hidden = (id: string) => hiddenModels.includes(modelKey(provider, id))
@@ -1148,11 +1181,19 @@ function ModelVisibilitySettings({
         onSelect={(next) => {
           setChosen(next)
           setQuery("")
+          setDetailId(undefined)
           pager.onPage(0)
         }}
       />
       <div className="settingsSurface settingsModels">
         <section role="tabpanel" aria-label={label(provider)}>
+          {detail ? (
+            <ModelCardDialog
+              item={detail}
+              score={scoreOf(scores, detail)}
+              onClose={() => setDetailId(undefined)}
+            />
+          ) : null}
           {models.length > 0 ? (
             <div className="settingsModels-tools">
               <TextField
@@ -1203,9 +1244,21 @@ function ModelVisibilitySettings({
                   <span className="settingsRow-label">
                     {model.displayName}
                     <span className="settingsRow-meta settingsRow-detail">
-                      <ModelDetail item={model} />
+                      <ModelDetail
+                        item={model}
+                        intelligence={scoreOf(scores, model)?.intelligence}
+                      />
                     </span>
                   </span>
+                  {hasModelCard(model) ? (
+                    <IconButton
+                      icon={Info}
+                      label={t("models.cardAbout", { name: model.displayName })}
+                      size={22}
+                      className="settingsModels-info"
+                      onClick={() => setDetailId(model.id)}
+                    />
+                  ) : null}
                   <Toggle
                     label={t("settings.showModel", { name: model.displayName })}
                     checked={!hidden(model.id)}
@@ -1223,6 +1276,467 @@ function ModelVisibilitySettings({
       </div>
       <p className="settingsForm-note settingsGroup-note">{t("settings.hostedModelsNote")}</p>
     </div>
+  )
+}
+
+/**
+ * The hosted models you can use, compared: a Pareto chart of score against cost and a table ranked
+ * by score. Scores come from OpenRouter's benchmarks and reach every provider's models by name; a
+ * model several providers serve counts once, at its lowest listed price. A dot or a row opens the
+ * model's card.
+ */
+function ModelComparison({ openrouter }: { openrouter: boolean }) {
+  const { api } = useDesktop()
+  const { t, locale } = useI18n()
+  const [catalogs, setCatalogs] = useState<ModelCatalogs>()
+  // Null when the scores could not load.
+  const [scores, setScores] = useState<ModelScores | null>()
+  const [axis, setAxis] = useState<"intelligence" | "gpqa">("intelligence")
+  const [detailKey, setDetailKey] = useState<string>()
+  useEffect(() => {
+    if (!openrouter) return
+    let cancelled = false
+    void Promise.all([api.listModelCatalogs(), api.listModelScores()]).then(
+      ([nextCatalogs, nextScores]) => {
+        if (cancelled) return
+        setCatalogs(nextCatalogs)
+        setScores(nextScores)
+      },
+      () => {
+        if (!cancelled) setScores(null)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api, openrouter])
+  // Each scored model once, at its lowest listed price, blended three input tokens to one output
+  // as Artificial Analysis blends it. OpenRouter's free variants are rate-limited and set none.
+  const byModel = new Map<
+    string,
+    { model: HostedModel; score: ModelScores[string]; price?: number }
+  >()
+  for (const provider of HOSTED_PROVIDERS) {
+    for (const model of catalogs?.[provider] ?? []) {
+      const key = scoreKey(model.id)
+      const score = scores?.[key]
+      if (!score) continue
+      const price =
+        model.price && !model.id.endsWith(":free")
+          ? (3 * model.price.input + model.price.output) / 4
+          : undefined
+      const kept = byModel.get(key)
+      if (!kept || (price !== undefined && (kept.price === undefined || price < kept.price)))
+        byModel.set(key, { model, score, price })
+    }
+  }
+  const measure = (score: ModelScores[string]) =>
+    axis === "gpqa" ? (score.gpqa ? score.gpqa.accuracy * 100 : undefined) : score.intelligence
+  // GPQA's cost is what a question cost on OpenRouter, where it was measured.
+  const points = [...byModel].flatMap(([key, { model, score, price }]) => {
+    const value = measure(score)
+    const cost = axis === "gpqa" ? score.gpqa?.costPerTask : price
+    return value === undefined || cost === undefined ? [] : [{ key, model, score: value, cost }]
+  })
+  // Cheapest first, a model is on the front when it scores above every cheaper one.
+  const front = new Set<string>()
+  let best = Number.NEGATIVE_INFINITY
+  for (const point of [...points].sort((a, b) => a.cost - b.cost || b.score - a.score)) {
+    if (point.score <= best) continue
+    front.add(point.key)
+    best = point.score
+  }
+  const ranked = [...byModel].sort(
+    ([, a], [, b]) => (measure(b.score) ?? -1) - (measure(a.score) ?? -1),
+  )
+  const { shown, pager } = usePage(ranked, MODELS_PAGE)
+  const total = new Set(
+    HOSTED_PROVIDERS.flatMap((provider) => (catalogs?.[provider] ?? []).map((m) => scoreKey(m.id))),
+  ).size
+  if (!openrouter) return <p className="settingsForm-note">{t("settings.compareNoKey")}</p>
+  if (scores === null)
+    return <div className="settings-message settings-error">{t("settings.paretoFailed")}</div>
+  if (!catalogs || !scores) return <CubeLoader label={t("common.loadingModels")} />
+  const detail = detailKey ? byModel.get(detailKey) : undefined
+  // In each area, the model you can use that scores highest there.
+  const bestFor = (Object.keys(SCORE_AREAS) as ScoreArea[]).flatMap((area) => {
+    const top = [...byModel]
+      .filter(([, entry]) => entry.score.areas?.[area] !== undefined)
+      .sort(([, a], [, b]) => (b.score.areas?.[area] ?? 0) - (a.score.areas?.[area] ?? 0))[0]
+    return top ? [{ area, key: top[0], model: top[1].model }] : []
+  })
+  // The score a bar fills to: the best on the page's ranking.
+  const top = Math.max(...ranked.map(([, entry]) => measure(entry.score) ?? 0), 1)
+  return (
+    <div className="settingsGroup settingsCompare">
+      {detail && detailKey ? (
+        <ModelCardDialog
+          item={{ kind: "model", ...detail.model, available: true, active: false }}
+          score={{ ...detail.score, front: front.has(detailKey) }}
+          onClose={() => setDetailKey(undefined)}
+        />
+      ) : null}
+      {points.length ? (
+        <ParetoChart
+          points={points}
+          front={front}
+          axis={axis}
+          onAxis={setAxis}
+          onOpen={setDetailKey}
+        />
+      ) : null}
+      {bestFor.length ? (
+        <section className="settingsBest" aria-label={t("settings.bestFor")}>
+          <h3 className="settingsCompare-heading">{t("settings.bestFor")}</h3>
+          <div className="settingsBest-list">
+            {bestFor.map(({ area, key, model }) => (
+              <button
+                type="button"
+                key={area}
+                className="settingsBest-row"
+                onClick={() => setDetailKey(key)}
+              >
+                <span className="settingsBest-area">{t(`settings.area.${area}`)}</span>
+                <span className="settingsBest-model">
+                  <VendorMark vendor={modelVendor(model)} label={model.displayName} />
+                  {model.displayName}
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="settingsForm-note">{t("settings.bestForNote")}</p>
+        </section>
+      ) : null}
+      <section className="settingsBoard" aria-label={t("settings.compareModel")}>
+        <div className="settingsBoard-head">
+          <h3 className="settingsCompare-heading">
+            {t(axis === "gpqa" ? "models.factGpqaTerm" : "models.factIntelligenceTerm")}
+          </h3>
+          <Pager {...pager} />
+        </div>
+        <div className="settingsCompare-row settingsCompare-colhead">
+          <span>#</span>
+          <span>{t("settings.compareModel")}</span>
+          <span>{t(axis === "gpqa" ? "models.factGpqaTerm" : "models.factIntelligenceTerm")}</span>
+          <span>{t(axis === "gpqa" ? "models.factIntelligenceTerm" : "models.factGpqaTerm")}</span>
+          <span>{t("models.factPriceTerm")}</span>
+        </div>
+        {shown.map(([key, { model, score, price }], index) => {
+          const value = measure(score)
+          const other = axis === "gpqa" ? score.intelligence : score.gpqa
+          return (
+            <button
+              type="button"
+              key={key}
+              className={`settingsCompare-row vendor-${modelVendor(model)?.id ?? "other"}`}
+              onClick={() => setDetailKey(key)}
+            >
+              <span className="settingsCompare-rank">{pager.page * MODELS_PAGE + index + 1}</span>
+              <span className="settingsCompare-model">
+                <VendorMark vendor={modelVendor(model)} label={model.displayName} />
+                <span className="settingsRow-label">
+                  <span className="settingsCompare-name">
+                    {model.displayName}
+                    {front.has(key) ? (
+                      <span className="paretoFront" data-tip={t("settings.paretoNote")}>
+                        {t("models.paretoFront")}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="settingsRow-meta">
+                    {HOSTED_PROVIDER_INFO[model.provider].name}
+                  </span>
+                </span>
+              </span>
+              <span className="settingsCompare-score">
+                <span
+                  className="settingsCompare-bar"
+                  style={{ "--fill": `${((value ?? 0) / top) * 100}%` } as CSSProperties}
+                />
+                <strong>
+                  {value === undefined ? "–" : axis === "gpqa" ? `${Math.round(value)}%` : value}
+                </strong>
+              </span>
+              <span>
+                {other === undefined
+                  ? "–"
+                  : typeof other === "number"
+                    ? other
+                    : `${Math.round(other.accuracy * 100)}%`}
+              </span>
+              <span>{price === undefined ? "–" : formatUsd(price, locale)}</span>
+            </button>
+          )
+        })}
+        <p className="settingsForm-note">
+          {t("settings.compareCoverage", { scored: byModel.size, total })}
+        </p>
+      </section>
+    </div>
+  )
+}
+
+/**
+ * Scored models on one chart: score up, cost along a log scale, a dot per model. The line joins
+ * the Pareto front, where nothing scores higher for less, and names its models. The pointer picks
+ * the nearest dot, whose figures show in a tip as in the Usage charts, and a click opens its card;
+ * the table under the chart reaches the same cards from the keyboard. A toggle picks the score.
+ */
+function ParetoChart({
+  points,
+  front,
+  axis,
+  onAxis,
+  onOpen,
+}: {
+  points: { key: string; model: HostedModel; score: number; cost: number }[]
+  front: Set<string>
+  axis: "intelligence" | "gpqa"
+  onAxis: (axis: "intelligence" | "gpqa") => void
+  onOpen: (key: string) => void
+}) {
+  const { t, locale } = useI18n()
+  const [hovered, setHovered] = useState<string>()
+  const [width, height, left, right, top, bottom] = [720, 340, 36, 14, 18, 40]
+  // A free model sits at the left edge, since a log scale has no zero.
+  const costs = points.map((point) => point.cost).filter((cost) => cost > 0)
+  const [low, high] = [Math.min(...costs) / 1.6, Math.max(...costs) * 1.6]
+  const x = (cost: number) =>
+    left + (Math.log10(Math.max(cost, low) / low) / Math.log10(high / low)) * (width - left - right)
+  const scores = points.map((point) => point.score)
+  const [floor, ceiling] = [
+    Math.floor(Math.min(...scores) / 10) * 10,
+    Math.ceil(Math.max(...scores) / 10) * 10,
+  ]
+  const y = (score: number) =>
+    top + (1 - (score - floor) / (ceiling - floor || 10)) * (height - top - bottom)
+  const step = ceiling - floor > 50 ? 20 : 10
+  const scoreTicks = Array.from(
+    { length: (ceiling - floor) / step + 1 },
+    (_, i) => floor + i * step,
+  )
+  const costTicks = Array.from(
+    { length: Math.floor(Math.log10(high)) - Math.ceil(Math.log10(low)) + 1 },
+    (_, i) => 10 ** (Math.ceil(Math.log10(low)) + i),
+  )
+  // A tick is a power of ten, shown bare: $0.1, $1, $10.
+  const tickLabel = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    maximumSignificantDigits: 1,
+  })
+  const figure = (score: number) => (axis === "gpqa" ? `${Math.round(score)}%` : String(score))
+  const line = points.filter((point) => front.has(point.key)).sort((a, b) => a.cost - b.cost)
+  // Each name on the front takes the first spot beside its dot, above or below and to either
+  // side, that stays inside the chart, off the front's dots and the line between them, and clear
+  // of the names placed before it. A name with no such spot is left out; its dot keeps its tip.
+  // Each front dot and sixteen spots along the line on from it; the last dot's stay on it.
+  const obstacles = line.flatMap((dot, index) => {
+    const next = line[index + 1] ?? dot
+    return Array.from({ length: 16 }, (_, step) => ({
+      x: x(dot.cost) + ((x(next.cost) - x(dot.cost)) * step) / 16,
+      y: y(dot.score) + ((y(next.score) - y(dot.score)) * step) / 16,
+    }))
+  })
+  const placed: { left: number; top: number; width: number }[] = []
+  const labels = line.flatMap(({ key, model, score, cost }) => {
+    // The name at ten units a letter's height, after its vendor's mark and a gap; generous, as
+    // digits and capitals run wider than the average letter.
+    const span = model.displayName.length * 6.2 + 16
+    for (const [dx, dy] of [
+      [8, -8],
+      [8, 16],
+      [-8, -8],
+      [-8, 16],
+    ]) {
+      const box = {
+        left: dx > 0 ? x(cost) + dx : x(cost) + dx - span,
+        top: y(score) + dy - 10,
+        width: span,
+      }
+      const fits =
+        box.left >= left &&
+        box.left + span <= width - right &&
+        box.top >= 0 &&
+        obstacles.every(
+          (spot) =>
+            spot.x < box.left - 4 ||
+            spot.x > box.left + span + 4 ||
+            spot.y < box.top - 4 ||
+            spot.y > box.top + 14,
+        )
+      const clear = placed.every(
+        (other) =>
+          Math.abs(box.top - other.top) >= 13 ||
+          box.left >= other.left + other.width + 4 ||
+          other.left >= box.left + span + 4,
+      )
+      if (!fits || !clear) continue
+      placed.push(box)
+      return [{ key, model, box }]
+    }
+    return []
+  })
+  const pick = points.find((point) => point.key === hovered)
+  return (
+    <figure className="settingsPareto">
+      <div className="settingsPareto-head">
+        <span className="settingsPareto-title">{t("settings.paretoTitle")}</span>
+        <TabStrip
+          tabs={[
+            ["intelligence", t("settings.paretoIntelligence")],
+            ["gpqa", t("settings.paretoGpqa")],
+          ]}
+          selected={axis}
+          onSelect={onAxis}
+        />
+      </div>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the table below opens the same cards from the keyboard */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the table below opens the same cards from the keyboard */}
+      <div
+        className={`settingsPareto-canvas${pick ? " picking" : ""}`}
+        onPointerMove={(event) => {
+          // The nearest dot within reach of the pointer, in the chart's own units.
+          const box = event.currentTarget.getBoundingClientRect()
+          const at = {
+            x: ((event.clientX - box.left) / box.width) * width,
+            y: ((event.clientY - box.top) / box.height) * height,
+          }
+          let near: { key?: string; distance: number } = { distance: 16 }
+          for (const point of points) {
+            const distance = Math.hypot(x(point.cost) - at.x, y(point.score) - at.y)
+            if (distance < near.distance) near = { key: point.key, distance }
+          }
+          setHovered(near.key)
+        }}
+        onPointerLeave={() => setHovered(undefined)}
+        onClick={() => {
+          if (hovered) onOpen(hovered)
+        }}
+      >
+        <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+          {scoreTicks.map((tick) => (
+            <g key={`s${tick}`}>
+              <line
+                className="settingsPareto-grid"
+                x1={left}
+                x2={width - right}
+                y1={y(tick)}
+                y2={y(tick)}
+              />
+              <text
+                className="settingsPareto-tick"
+                x={left - 8}
+                y={y(tick)}
+                textAnchor="end"
+                dominantBaseline="middle"
+              >
+                {axis === "gpqa" ? `${tick}%` : tick}
+              </text>
+            </g>
+          ))}
+          {costTicks.map((tick) => (
+            <text
+              key={`c${tick}`}
+              className="settingsPareto-tick"
+              x={x(tick)}
+              y={height - bottom + 16}
+              textAnchor="middle"
+            >
+              {tickLabel.format(tick)}
+            </text>
+          ))}
+          <text
+            className="settingsPareto-axis"
+            x={(left + width - right) / 2}
+            y={height - 6}
+            textAnchor="middle"
+          >
+            {t(axis === "gpqa" ? "settings.paretoCostAxis" : "settings.paretoPriceAxis")}
+          </text>
+          <polyline
+            className="settingsPareto-front"
+            points={line.map((point) => `${x(point.cost)},${y(point.score)}`).join(" ")}
+          />
+          {pick ? (
+            <>
+              <line
+                className="settingsUsage-crosshair"
+                x1={x(pick.cost)}
+                x2={x(pick.cost)}
+                y1={top}
+                y2={height - bottom}
+              />
+              <line
+                className="settingsUsage-crosshair"
+                x1={left}
+                x2={width - right}
+                y1={y(pick.score)}
+                y2={y(pick.score)}
+              />
+            </>
+          ) : null}
+          {/* Each dot in its vendor's color; the front's dots full and ringed. */}
+          {points.map(({ key, model, score, cost }) => (
+            <circle
+              key={key}
+              className={[
+                "settingsPareto-dot",
+                `vendor-${modelVendor(model)?.id ?? "other"}`,
+                front.has(key) ? "front" : "",
+                key === hovered ? "picked" : "",
+              ].join(" ")}
+              cx={x(cost)}
+              cy={y(score)}
+              r={key === hovered ? 6 : front.has(key) ? 4.5 : 3.5}
+            />
+          ))}
+          {/* A front model's name with its vendor's mark, drawn as HTML inside the chart. */}
+          {labels.map(({ key, model, box }) => (
+            <foreignObject key={`l${key}`} x={box.left} y={box.top} width={box.width} height={14}>
+              <span className="settingsPareto-label">
+                <VendorMark vendor={modelVendor(model)} label={model.displayName} />
+                {model.displayName}
+              </span>
+            </foreignObject>
+          ))}
+        </svg>
+        {pick ? (
+          <div
+            className="settingsUsage-tip settingsPareto-tip"
+            data-side={x(pick.cost) > width / 2 ? "left" : "right"}
+            style={
+              {
+                "--usage-at": `${(x(pick.cost) / width) * 100}%`,
+                top: `${(y(pick.score) / height) * 100}%`,
+              } as CSSProperties
+            }
+          >
+            <strong>{pick.model.displayName}</strong>
+            <span className="settingsUsage-tipRow">
+              <span className="settingsUsage-dim">
+                {t(axis === "gpqa" ? "models.factGpqaTerm" : "models.factIntelligenceTerm")}
+              </span>
+              <strong>{figure(pick.score)}</strong>
+            </span>
+            <span className="settingsUsage-tipRow">
+              <span className="settingsUsage-dim">
+                {t(axis === "gpqa" ? "settings.paretoCostAxis" : "models.factPriceTerm")}
+              </span>
+              <strong>{formatUsd(pick.cost, locale)}</strong>
+            </span>
+            <span className="settingsUsage-dim">
+              {HOSTED_PROVIDER_INFO[pick.model.provider].name}
+              {front.has(pick.key) ? ` · ${t("models.paretoFront")}` : ""}
+            </span>
+          </div>
+        ) : null}
+      </div>
+      <figcaption className="settingsForm-note">
+        {t(axis === "gpqa" ? "settings.paretoGpqaSource" : "settings.paretoIntelligenceSource")}{" "}
+        {t("settings.paretoNote")}
+      </figcaption>
+    </figure>
   )
 }
 
@@ -1602,6 +2116,7 @@ function UsageStats({ stats }: { stats: LocalStats | undefined }) {
     .map(([name, usage]) => ({
       name,
       ...usage,
+      vendor: modelVendor({ id: usage.model, displayName: name }),
       total: usage.promptTokens + usage.completionTokens,
     }))
     .sort((a, b) => b.total - a.total)
@@ -1725,25 +2240,22 @@ function UsageStats({ stats }: { stats: LocalStats | undefined }) {
               .map(
                 ({
                   name,
-                  model,
                   hosted,
                   promptTokens,
                   completionTokens,
                   cachedPromptTokens,
                   total,
                   cacheReportedPromptTokens,
+                  vendor,
                 }) => (
                   <div
                     key={name}
-                    className="settingsUsage-model"
+                    className={`settingsUsage-model vendor-${vendor?.id ?? "other"}`}
                     style={
                       { "--usage-share": `${(total / models[0].total) * 100}%` } as CSSProperties
                     }
                   >
-                    <VendorMark
-                      vendor={modelVendor({ id: model, displayName: name })}
-                      label={name}
-                    />
+                    <VendorMark vendor={vendor} label={name} />
                     <span className="settingsUsage-modelName" title={name}>
                       {name}
                     </span>

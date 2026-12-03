@@ -18,7 +18,7 @@ import type { TranscriptChange, TranscriptEntry } from "../../app/transcript.js"
 import type { ArtifactReference } from "../../artifacts/types.js"
 import type { OtherAgentId } from "../../core/context.js"
 import { createAttachment } from "../../inference/attachments.js"
-import { listHostedModels } from "../../inference/catalog.js"
+import { listHostedModels, listModelScores } from "../../inference/catalog.js"
 import { describeError } from "../../inference/errors.js"
 import { discoverPairModels, type PairDiscovery } from "../../inference/pair.js"
 import {
@@ -33,6 +33,7 @@ import {
   type AttachmentContentPart,
   HOSTED_PROVIDERS,
   type HostedProvider,
+  type ModelScores,
   SUPPORTED_IMAGE_EXTENSIONS,
   type UserChatMessage,
 } from "../../inference/types.js"
@@ -124,6 +125,8 @@ type DesktopRuntimeOptions = {
   discoverServer?: typeof discoverServerModels
   /** Test seam for the hosted catalogs: picker listing and key verification. */
   listHostedModels?: typeof listHostedModels
+  /** Test seam for OpenRouter's model scores. */
+  listModelScores?: typeof listModelScores
   /** Test seam for the Git collections of skills; production manages the real checkouts. */
   skills?: SkillManager
   /**
@@ -181,6 +184,8 @@ export class DesktopRuntime {
   #locating = false
   /** The most recent picker listing, which spares a fetch when a picker choice is re-read. */
   #lastPickerItems: ModelPickerItem[] | undefined
+  /** OpenRouter's model scores as last asked for, and when; callers meanwhile share the fetch. */
+  #scores: { at: number; value: Promise<ModelScores> } | undefined
   /** What the renderer holds; the next status event carries only the fields that differ. */
   #sentStatus: DesktopStatus | undefined
   /** Session-only debug mode. */
@@ -1164,6 +1169,27 @@ export class DesktopRuntime {
       ),
       ...Object.fromEntries(keyed.map(({ provider }, index) => [provider, catalogs[index]])),
     }
+  }
+
+  /**
+   * OpenRouter's model scores, kept for an hour: they change daily at most, and the endpoint
+   * allows 500 requests a day. Lists asking at once share one fetch; a failed one is dropped, so
+   * the next ask tries again. None without an OpenRouter key.
+   */
+  async listModelScores(): Promise<ModelScores> {
+    const apiKey = this.app.hostedApiKeys.openrouter
+    if (!apiKey) return {}
+    if (!this.#scores || Date.now() - this.#scores.at >= 3_600_000) {
+      const entry = {
+        at: Date.now(),
+        value: (this.options.listModelScores ?? listModelScores)(apiKey),
+      }
+      this.#scores = entry
+      entry.value.catch(() => {
+        if (this.#scores === entry) this.#scores = undefined
+      })
+    }
+    return this.#scores.value
   }
 
   /**

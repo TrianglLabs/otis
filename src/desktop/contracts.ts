@@ -23,6 +23,7 @@ import type {
   HostedModel,
   HostedProvider,
   ModelProvider,
+  ModelScores,
   ServerProvider,
   SessionUsage,
 } from "../inference/types.js"
@@ -94,6 +95,7 @@ export const DESKTOP_CHANNELS = {
   forkSession: "desktop:fork-session",
   listModels: "desktop:list-models",
   listModelCatalogs: "desktop:list-model-catalogs",
+  listModelScores: "desktop:list-model-scores",
   setModelsHidden: "desktop:set-models-hidden",
   setModelFavorite: "desktop:set-model-favorite",
   setSkillHidden: "desktop:set-skill-hidden",
@@ -544,6 +546,11 @@ export type DesktopApi = {
    * as empty.
    */
   listModelCatalogs(): Promise<ModelCatalogs>
+  /**
+   * OpenRouter's model scores, by `scoreKey`, for model cards and Model comparison; none without
+   * an OpenRouter key.
+   */
+  listModelScores(): Promise<ModelScores>
   /** Hides models from the picker, or shows them again; the selected model always shows. */
   setModelsHidden(provider: CatalogProvider, ids: string[], hidden: boolean): Promise<void>
   /** Lists a picker row, by `pickerItemKey`, under Favorites on top, or returns it to its section. */

@@ -1,4 +1,4 @@
-import { inferenceResponseError, isRecord } from "./errors.js"
+import { inferenceResponseError, isRecord, positiveInteger } from "./errors.js"
 import { inferenceEndpointURL } from "./openai-compat.js"
 import { isFastFireworksModel } from "./serving-path.js"
 import {
@@ -6,6 +6,10 @@ import {
   HOSTED_PROVIDER_INFO,
   type HostedModel,
   type HostedProvider,
+  type ModelScores,
+  SCORE_AREAS,
+  type ScoreArea,
+  scoreKey,
 } from "./types.js"
 
 const DEFAULT_FIREWORKS_INFERENCE_MODELS_URL = "https://api.fireworks.ai/inference/v1/models"
@@ -144,6 +148,37 @@ export async function listHostedModels(
         row.input_modalities,
       ].some((inputs) => Array.isArray(inputs) && inputs.includes("image"))
       const name = nonEmptyString(row.display_name) ?? nonEmptyString(row.name)
+      // OpenRouter's list cuts most descriptions off with an ellipsis, mid-sentence or after a
+      // whole one; the sentences before the cut stand on their own. A point inside a word ("4.6")
+      // ends no sentence. A cut with no whole sentence before it keeps its ellipsis.
+      const description = nonEmptyString(row.description)?.replace(
+        /(?<=[.!?])(?:\s+(?:[^.!?]|[.!?](?=\S))*?)?(?:\.\.\.|…)$/,
+        "",
+      )
+      const topProvider = isRecord(row.top_provider) ? row.top_provider : {}
+      const maxOutputTokens = positiveInteger(
+        topProvider.max_completion_tokens ??
+          row.max_completion_tokens ??
+          row.max_output_tokens ??
+          specs.max_output_tokens,
+      )
+      // OpenRouter and Baseten flag reasoning among a model's parameters or features, Prime
+      // Intellect in its specs; the others do not say.
+      const reasoning =
+        provider === "openrouter" || provider === "baseten"
+          ? Array.isArray(flags) && flags.includes("reasoning")
+          : typeof specs.supports_reasoning === "boolean"
+            ? specs.supports_reasoning
+            : undefined
+      // OpenRouter and Baseten price per token as decimal strings, Together and Prime Intellect
+      // per million tokens; a negative price is OpenRouter's mark for one that varies.
+      const pricing = isRecord(row.pricing) ? row.pricing : {}
+      const perMillion = (perToken: unknown, million: unknown) =>
+        typeof perToken === "string" && perToken.trim() ? Number(perToken) * 1_000_000 : million
+      const input = perMillion(pricing.prompt, pricing.input ?? pricing.input_usd_per_mtok)
+      const output = perMillion(pricing.completion, pricing.output ?? pricing.output_usd_per_mtok)
+      const canonicalSlug =
+        provider === "openrouter" ? nonEmptyString(row.canonical_slug) : undefined
       models.push({
         provider,
         id,
@@ -157,6 +192,13 @@ export async function listHostedModels(
         ...(typeof row.created === "number" && row.created > 0 ? { releasedAt: row.created } : {}),
         supportsImageInput:
           curated?.supportsImageInput ?? (features.includes("vision") || imageInput),
+        ...(description ? { description } : {}),
+        ...(maxOutputTokens ? { maxOutputTokens } : {}),
+        ...(reasoning === undefined ? {} : { reasoning }),
+        ...(typeof input === "number" && typeof output === "number" && input >= 0 && output >= 0
+          ? { price: { input, output } }
+          : {}),
+        ...(canonicalSlug ? { canonicalSlug } : {}),
       })
     }
     return models.sort(byName)
@@ -185,12 +227,14 @@ export async function listHostedModels(
         const id = nonEmptyString(value.name)
         if (!id || seenNames.has(id)) continue
         seenNames.add(id)
+        const description = nonEmptyString(value.description)
         models.push({
           provider: "fireworks",
           id,
           displayName: nonEmptyString(value.displayName) ?? id.split("/").at(-1) ?? id,
           ...contextLengthField(value.contextLength),
           supportsImageInput: value.supportsImageInput === true,
+          ...(description ? { description } : {}),
         })
       }
       pageToken = nonEmptyString(body.nextPageToken)
@@ -229,6 +273,68 @@ export async function listHostedModels(
     if (base) models.push({ ...base, id: fastId, displayName: `${base.displayName} Fast` })
   }
   return models.sort(byName)
+}
+
+/**
+ * OpenRouter's model scores, by scoreKey: Artificial Analysis' indexes, OpenRouter's own GPQA
+ * Diamond runs with their cost per question, and Design Arena's ratings per category. Each query
+ * asks for one source; OpenRouter's covers GPQA alone, without its search runs. The benchmarks
+ * name a model by canonical slug, which OpenRouter's model list maps to its id.
+ */
+export async function listModelScores(
+  apiKey: string,
+  options: { fetch?: typeof fetch; signal?: AbortSignal } = {},
+): Promise<ModelScores> {
+  const fetchImpl = options.fetch ?? fetch
+  const areas = Object.entries(SCORE_AREAS) as [ScoreArea, (typeof SCORE_AREAS)[ScoreArea]][]
+  // The three sources and the model list, fetched at once.
+  const [sources, models] = await Promise.all([
+    Promise.all(
+      [
+        "source=artificial-analysis",
+        "source=openrouter&benchmark_type=gpqa_diamond",
+        "source=design-arena",
+      ].map(async (query) => {
+        const response = await fetchImpl(`https://openrouter.ai/api/v1/benchmarks?${query}`, {
+          headers: { authorization: `Bearer ${apiKey.trim()}` },
+          signal: options.signal,
+        })
+        if (!response.ok) throw await inferenceResponseError(response, "OpenRouter")
+        const body: unknown = await response.json()
+        if (!isRecord(body) || !Array.isArray(body.data))
+          throw new Error("OpenRouter benchmarks response was invalid.")
+        return body.data as unknown[]
+      }),
+    ),
+    listHostedModels("openrouter", apiKey, options),
+  ])
+  const scores: ModelScores = {}
+  for (const row of sources.flat()) {
+    if (!isRecord(row)) continue
+    const slug = nonEmptyString(row.model_permaslug)
+    if (!slug) continue
+    const score = scores[slug] ?? {}
+    const { intelligence_index: intelligence, accuracy, avg_cost_per_task: cost } = row
+    if (typeof intelligence === "number") score.intelligence = intelligence
+    if (typeof accuracy === "number" && typeof cost === "number" && cost >= 0)
+      score.gpqa = { accuracy, costPerTask: cost }
+    // An Artificial Analysis row carries every index as a field; a Design Arena row is one
+    // category's rating.
+    for (const [area, { source, field }] of areas) {
+      const value =
+        source === "design-arena" ? (row.category === field ? row.elo : undefined) : row[field]
+      if (row.source === source && typeof value === "number")
+        score.areas = { ...score.areas, [area]: value }
+    }
+    // Kept only once a row scores the slug.
+    if (Object.keys(score).length) scores[slug] = score
+  }
+  const keyed: ModelScores = {}
+  for (const model of models) {
+    const score = model.canonicalSlug ? scores[model.canonicalSlug] : undefined
+    if (score) keyed[scoreKey(model.id)] = score
+  }
+  return keyed
 }
 
 function contextLengthField(value: unknown) {

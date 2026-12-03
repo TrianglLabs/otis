@@ -313,7 +313,66 @@ export type HostedModel = SharedModelFields & {
   provider: HostedProvider
   /** When the provider's list says the model was released (`created`), in Unix seconds. */
   releasedAt?: number
+  /** The provider's own description of the model, where its list carries one. */
+  description?: string
+  /** The most tokens one reply may run to, where the provider says. */
+  maxOutputTokens?: number
+  /** Whether the model thinks before it answers, from providers that say either way. */
+  reasoning?: boolean
+  /** US dollars per million input and output tokens, where the provider lists prices. */
+  price?: { input: number; output: number }
+  /** OpenRouter's dated slug for the model, by which its benchmarks name it. */
+  canonicalSlug?: string
 }
+
+/**
+ * One model across providers, from its id: the last part, lowercased, with Fireworks' "5p3" read
+ * as 5.3, a fast or flex tier and OpenRouter's free variant folded in, and punctuation dropped.
+ */
+export function scoreKey(id: string): string {
+  return (id.split("/").at(-1) ?? id)
+    .toLowerCase()
+    .replace(/(?<=\d)p(?=\d)/g, ".")
+    .replace(/[-_:](?:fast|flex|free)$/, "")
+    .replace(/[^a-z0-9]/g, "")
+}
+
+/**
+ * Scores from OpenRouter's benchmarks, by scoreKey, so each provider's copy of a model finds them:
+ * Artificial Analysis' Intelligence Index, OpenRouter's own GPQA Diamond accuracy (0 to 1) with
+ * what one question cost on average, in US dollars, and a score per area of work (see SCORE_AREAS).
+ */
+export type ModelScores = Record<
+  string,
+  {
+    intelligence?: number
+    gpqa?: { accuracy: number; costPerTask: number }
+    areas?: Partial<Record<ScoreArea, number>>
+  }
+>
+
+/**
+ * The areas of work a model can be best at, each from the benchmark field that scores it: an
+ * Artificial Analysis index, or a Design Arena category's Elo rating. Scores compare only within
+ * an area.
+ */
+export const SCORE_AREAS = {
+  websites: { source: "design-arena", field: "website" },
+  ui: { source: "design-arena", field: "uicomponent" },
+  games: { source: "design-arena", field: "gamedev" },
+  dataviz: { source: "design-arena", field: "dataviz" },
+  "3d": { source: "design-arena", field: "3d" },
+  svg: { source: "design-arena", field: "svg" },
+  engineering: { source: "artificial-analysis", field: "engineering_index" },
+  legal: { source: "artificial-analysis", field: "legal_index" },
+  finance: { source: "artificial-analysis", field: "finance_and_accounting_index" },
+  healthcare: { source: "artificial-analysis", field: "healthcare_and_medical_index" },
+  economics: { source: "artificial-analysis", field: "economics_index" },
+  strategy: { source: "artificial-analysis", field: "strategy_and_ops_index" },
+  cyber: { source: "artificial-analysis", field: "cyber_index" },
+  multilingual: { source: "artificial-analysis", field: "multilingual_index" },
+} as const
+export type ScoreArea = keyof typeof SCORE_AREAS
 
 export type FireworksModel = HostedModel & { provider: "fireworks" }
 

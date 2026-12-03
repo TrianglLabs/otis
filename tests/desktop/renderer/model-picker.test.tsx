@@ -58,6 +58,12 @@ const CATALOG: ModelPickerItem[] = [
     id: "moonshotai/Kimi-K2.5",
     displayName: "Kimi K2.5",
     supportsImageInput: true,
+    contextLength: 262_144,
+    description: "Moonshot's multimodal agent model.",
+    maxOutputTokens: 32_768,
+    reasoning: true,
+    price: { input: 0.6, output: 2.5 },
+    releasedAt: 1_792_000_000,
     available: true,
     active: false,
   },
@@ -98,16 +104,16 @@ describe("model card", () => {
     expect(within(card).getByText(/Image, document, and diagram understanding/)).toBeTruthy()
     expect(within(card).getByRole("heading", { name: "Worst at" })).toBeTruthy()
     expect(within(card).getByText(/about 23 GiB at a 64K context/)).toBeTruthy()
-    // The figures strip: context, quality, input, and the thinking range with its default.
-    expect(within(card).getByText("~64K").closest(".modelCard-stat")?.getAttribute("title")).toBe(
-      "about 49,000 words it keeps in mind at once",
-    )
-    expect(within(card).getByText("4-bit").closest(".modelCard-stat")?.getAttribute("title")).toBe(
+    // The figure tiles, each with its hint on hover: context, quality, and the thinking range.
+    const tip = (text: string) =>
+      within(card).getByText(text).closest(".modelCard-metric")?.getAttribute("data-tip")
+    expect(tip("~64K")).toBe("about 49,000 words it keeps in mind at once")
+    expect(tip("4-bit")).toBe(
       "4-bit compressed · near full quality at a fraction of the size (Q4_K_M)",
     )
-    expect(
-      within(card).getByText("Off – Extra High").closest(".modelCard-stat")?.getAttribute("title"),
-    ).toBe("Thinking: Off, Low, Medium, Extra High, default Extra High")
+    expect(tip("Off – Extra High")).toBe(
+      "Thinking: Off, Low, Medium, Extra High, default Extra High",
+    )
     expect(within(card).getByRole("link", { name: "Model card" }).getAttribute("href")).toBe(
       "https://huggingface.co/Qwen/Qwen3.8-27B",
     )
@@ -174,15 +180,71 @@ describe("model card", () => {
     expect(api.selectModel).not.toHaveBeenCalled()
   })
 
-  it("offers no card for hosted rows, and Escape returns to the list before clearing the query", async () => {
+  it("scores a hosted model on its row and card, and a local model not at all", async () => {
+    const listModelScores = vi.fn(async () => ({
+      kimik26: { intelligence: 47, gpqa: { accuracy: 0.86, costPerTask: 0.004 } },
+      // The same name as the local Qwen, whose compressed weights the score does not describe.
+      qwen3827b: { intelligence: 30 },
+    }))
+    const { dialog, list } = await openPicker({ listModelScores })
+    await act(async () => {})
+    const row = (name: string) =>
+      within(list)
+        .getByRole("button", { name: new RegExp(`^${name}`) })
+        .querySelector(".modelPicker-intelligence")?.textContent
+    expect(row("Kimi K2.6")).toBe("47")
+    expect(row("Qwen3.8 27B")).toBeUndefined()
+    const figures = (name: string) => {
+      fireEvent.click(within(list).getByRole("button", { name: `About ${name}` }))
+      const card = within(dialog).getByRole("article", { name })
+      const shown = [...card.querySelectorAll(".modelCard-score dd")].map(
+        (figure) => figure.textContent,
+      )
+      fireEvent.click(within(card).getByRole("button", { name: "Models" }))
+      return shown
+    }
+    expect(figures("Kimi K2.6")).toEqual(["47", "86%"])
+    expect(figures("Qwen3.8 27B")).toEqual([])
+  })
+
+  it("pushes a hosted model's card with its provider's description and figures", async () => {
+    const { api, dialog, list } = await openPicker()
+    fireEvent.click(within(list).getByRole("button", { name: "About Kimi K2.5" }))
+    const card = within(dialog).getByRole("article", { name: "Kimi K2.5" })
+    // The maker, whose servers run it, and when it came out.
+    expect(within(card).getByText("Moonshot AI · Together AI · Oct 2026")).toBeTruthy()
+    expect(within(card).getByText("Moonshot's multimodal agent model.")).toBeTruthy()
+    // The price tile says under its figure what the figure counts.
+    const stats = [...card.querySelectorAll(".modelCard-metric")].map((stat) => stat.textContent)
+    expect(stats).toEqual([
+      "Context256K",
+      "Max output32K",
+      "InputVision",
+      "ThinkingYes",
+      "Price$0.60 / $2.50Per million input / output tokens",
+    ])
+    // No curated strengths for a hosted model; the copy names whose list it came from.
+    expect(within(card).queryByRole("heading", { name: "Best at" })).toBeNull()
+    expect(within(card).getByText("From Together AI's model list.")).toBeTruthy()
+    fireEvent.click(within(card).getByRole("button", { name: "Use this model" }))
+    await act(async () => {})
+    expect(api.selectModel).toHaveBeenCalledWith("together:moonshotai/Kimi-K2.5")
+  })
+
+  it("leaves out a description the provider gives none of, and Escape returns to the list first", async () => {
     const { dialog, list, search } = await openPicker()
-    expect(within(list).queryByRole("button", { name: /About Kimi/ })).toBeNull()
-    fireEvent.change(search, { target: { value: "qwen" } })
-    fireEvent.click(within(list).getByRole("button", { name: "About Qwen3.8 27B" }))
-    expect(within(dialog).getByRole("article", { name: "Qwen3.8 27B" })).toBeTruthy()
+    fireEvent.change(search, { target: { value: "k2.6" } })
+    fireEvent.click(within(list).getByRole("button", { name: "About Kimi K2.6" }))
+    const card = within(dialog).getByRole("article", { name: "Kimi K2.6" })
+    expect(card.querySelector(".modelCard-summary")).toBeNull()
+    // Only what the provider reported: no price, output limit, or thinking from Fireworks.
+    const stats = [...card.querySelectorAll(".modelCard-metric")].map((stat) => stat.textContent)
+    expect(stats).toEqual(["InputText"])
+    expect(within(card).getByText("Current model")).toBeTruthy()
+    expect(within(card).queryByRole("button", { name: "Use this model" })).toBeNull()
     fireEvent.keyDown(window, { key: "Escape" })
     expect(within(dialog).queryByRole("article")).toBeNull()
-    expect(search.value).toBe("qwen")
+    expect(search.value).toBe("k2.6")
     expect(screen.getByRole("dialog", { name: "Select a model" })).toBeTruthy()
   })
 })

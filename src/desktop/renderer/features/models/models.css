@@ -141,12 +141,12 @@
   color: var(--danger);
 }
 
-.modelPicker-modality {
+.modelPicker-modality,
+.modelPicker-intelligence {
   display: inline-flex;
   align-items: center;
   gap: 3px;
 }
-
 .modelPicker-spinner {
   display: inline-flex;
   animation: modelPicker-spin 1s linear infinite;
@@ -326,32 +326,57 @@
   color: var(--text);
 }
 
+/* A model's card opened from Settings, over the page: the popover, a little wider for the card. */
+.popover.modelCardDialog {
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(720px, 76vh);
+  outline: none;
+}
+
+/* A hosted model whose provider wrote nothing about it. */
+/* A model on the Pareto front, beside its name in Settings and its maker on its card. */
+.paretoFront {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: help;
+}
+
 /* The figures strip: equal columns divided by hairlines, label above value, as a store listing
    lays out its facts. */
-.modelCard-stats {
+/* A model's facts as tiles that wrap to fit: label, then the figure, then any caption. */
+.modelCard-metrics {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
-  padding: 12px 0;
-  border-top: 1px solid var(--hairline);
-  border-bottom: 1px solid var(--hairline);
 }
 
-.modelCard-stat {
-  flex: 1 1 0;
-  min-width: 0;
+/* Tiles share a row evenly and wrap only when the card is too narrow for them. */
+.modelCard-metric {
   display: flex;
+  flex: 1 1 120px;
   flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 0 6px;
-  text-align: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--bg-control);
 }
 
-.modelCard-stat + .modelCard-stat {
-  border-left: 1px solid var(--hairline);
+.modelCard-metric[data-tip] {
+  cursor: help;
 }
 
-.modelCard-stat dt {
+.modelCard-metric dt {
   font-size: var(--text-micro);
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -359,14 +384,65 @@
   color: var(--text-dim);
 }
 
-.modelCard-stat dd {
+.modelCard-caption {
+  color: var(--text-dim);
+  font-size: var(--text-micro);
+  line-height: 1.35;
+}
+
+/* A hosted model's scores: large figures on the accent, each saying where it comes from. */
+.modelCard-scores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+/* The figure large on the left; the score's name over its source beside it. */
+.modelCard-score {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+  padding: 12px 16px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+}
+
+.modelCard-score dd {
+  grid-row: span 2;
+  margin: 0;
+  color: var(--accent);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.modelCard-score dt {
+  align-self: end;
+  color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 500;
+}
+
+.modelCard-score span {
+  align-self: start;
+  color: var(--text-dim);
+  font-size: var(--text-micro);
+  line-height: 1.35;
+}
+
+.modelCard-metric dd {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   margin: 0;
-  font-size: var(--text-ui);
-  font-weight: 500;
   color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 

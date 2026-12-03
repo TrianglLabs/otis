@@ -27,6 +27,7 @@ import {
   HOSTED_PROVIDERS,
   type HostedProvider,
   isHostedProvider,
+  type ModelScores,
 } from "../../../inference/types.js"
 import type { LocalUsageDay } from "../../../local/stats.js"
 import type { ManagedSkillSource } from "../../../skills/catalog.js"
@@ -3371,6 +3372,11 @@ class DemoRuntime implements DesktopApi {
         ]
       }),
     ]
+  }
+
+  /** The demo has no OpenRouter key, so no scores. */
+  async listModelScores(): Promise<ModelScores> {
+    return {}
   }
 
   async listModelCatalogs(): Promise<ModelCatalogs> {

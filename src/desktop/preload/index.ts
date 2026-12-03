@@ -64,6 +64,7 @@ const api: DesktopApi = {
   refreshSessions: () => invoke(DESKTOP_CHANNELS.refreshSessions),
   listModels: () => invoke(DESKTOP_CHANNELS.listModels),
   listModelCatalogs: () => invoke(DESKTOP_CHANNELS.listModelCatalogs),
+  listModelScores: () => invoke(DESKTOP_CHANNELS.listModelScores),
   setModelsHidden: (provider, ids, hidden) =>
     invoke(DESKTOP_CHANNELS.setModelsHidden, provider, ids, hidden),
   setModelFavorite: (key, favorite) => invoke(DESKTOP_CHANNELS.setModelFavorite, key, favorite),

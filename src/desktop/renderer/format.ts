@@ -26,6 +26,21 @@ export function formatContextWindow(tokens: number): string {
   return `~${Math.round(tokens / 1_024)}K`
 }
 
+/**
+ * US dollars: cents from ten cents up, and two significant digits under, where a token price or
+ * a benchmark question's cost runs to fractions of a cent. The choice goes by the value rounded
+ * to two digits, so a per-token price times a million, a hair off (0.1 as 0.0999…), reads $0.10.
+ */
+export function formatUsd(value: number, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    ...(Number(value.toPrecision(2)) >= 0.1
+      ? { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+      : { maximumSignificantDigits: 2 }),
+  }).format(value)
+}
+
 /** Mirrors formatMemoryLabel in src/inference/local-fit.ts, for the same reason. */
 export function formatMemory(bytes: number): string {
   const gib = bytes / 1024 ** 3

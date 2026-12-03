@@ -526,6 +526,42 @@ describe("DesktopRuntime subagents", () => {
     await runtime.shutdown()
   })
 
+  it("lists OpenRouter's model scores with its key, once an hour, and none without one", async () => {
+    const scores = { glm53: { intelligence: 51 } }
+    const listModelScores = vi.fn(async (_apiKey: string) => scores)
+    const { app, runtime } = await setup(true, { listModelScores })
+    expect(await runtime.listModelScores()).toEqual({})
+    expect(listModelScores).not.toHaveBeenCalled()
+
+    app.hostedApiKeys.openrouter = "or-key"
+    // Lists asking at once, as the picker and Settings do, share one fetch.
+    expect(await Promise.all([runtime.listModelScores(), runtime.listModelScores()])).toEqual([
+      scores,
+      scores,
+    ])
+    expect(await runtime.listModelScores()).toEqual(scores)
+    expect(listModelScores).toHaveBeenCalledTimes(1)
+    expect(listModelScores).toHaveBeenCalledWith("or-key")
+    // The endpoint allows 500 requests a day; after an hour the scores are fetched again.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3_600_001)
+    await runtime.listModelScores()
+    expect(listModelScores).toHaveBeenCalledTimes(2)
+    vi.restoreAllMocks()
+    await runtime.shutdown()
+  })
+
+  it("keeps no failed fetch of the model scores, so the next ask tries again", async () => {
+    const listModelScores = vi
+      .fn(async (_apiKey: string) => ({ glm53: { intelligence: 51 } }))
+      .mockRejectedValueOnce(new Error("OpenRouter is rate limiting requests."))
+    const { app, runtime } = await setup(true, { listModelScores })
+    app.hostedApiKeys.openrouter = "or-key"
+    await expect(runtime.listModelScores()).rejects.toThrow("rate limiting")
+    expect(await runtime.listModelScores()).toEqual({ glm53: { intelligence: 51 } })
+    expect(listModelScores).toHaveBeenCalledTimes(2)
+    await runtime.shutdown()
+  })
+
   it("toggles session-only debug mode", async () => {
     const { runtime } = await setup()
     expect((await runtime.snapshot()).debug).toBe(false)

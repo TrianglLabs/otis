@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { formatContextWindow, formatTokenCount } from "../../../src/desktop/renderer/format.js"
+import {
+  formatContextWindow,
+  formatTokenCount,
+  formatUsd,
+} from "../../../src/desktop/renderer/format.js"
 
 describe("desktop display formatting", () => {
   it("formats billion-scale token counts in billions", () => {
@@ -20,5 +24,15 @@ describe("desktop display formatting", () => {
     expect(formatContextWindow(200_000)).toBe("200K")
     expect(formatContextWindow(65_535)).toBe("~64K")
     expect(formatContextWindow(1_048_576)).toBe("1M")
+  })
+
+  it("prices in cents, and in fractions of a cent under ten cents", () => {
+    expect(formatUsd(6, "en")).toBe("$6.00")
+    expect(formatUsd(0.6, "en")).toBe("$0.60")
+    expect(formatUsd(0.075, "en")).toBe("$0.075")
+    expect(formatUsd(0.0041, "en")).toBe("$0.0041")
+    // A per-token price times a million lands a hair off.
+    expect(formatUsd(0.000_000_1 * 1_000_000, "en")).toBe("$0.10")
+    expect(formatUsd(0.099_999_999, "en")).toBe("$0.10")
   })
 })
