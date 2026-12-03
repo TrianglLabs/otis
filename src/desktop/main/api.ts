@@ -259,6 +259,7 @@ export function desktopCall(runtime: DesktopRuntime) {
     },
     listModels: () => runtime.listModels(),
     listModelCatalogs: () => runtime.listModelCatalogs(),
+    listModelScores: () => runtime.listModelScores(),
     setModelsHidden: (provider: unknown, ids: unknown, hidden: unknown) => {
       if (provider !== "local" && !isHostedProvider(provider)) throw new Error("Invalid provider.")
       if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && id))

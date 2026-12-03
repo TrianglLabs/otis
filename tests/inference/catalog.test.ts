@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { hostedProviderReachable, listHostedModels } from "../../src/inference/catalog.js"
+import {
+  hostedProviderReachable,
+  listHostedModels,
+  listModelScores,
+} from "../../src/inference/catalog.js"
 import { HOSTED_PROVIDER_INFO, HOSTED_PROVIDERS } from "../../src/inference/types.js"
 
 afterEach(() => vi.restoreAllMocks())
@@ -271,7 +275,9 @@ describe("listHostedModels for Baseten", () => {
             context_length: 262_144,
             max_completion_tokens: 32_768,
             supported_features: ["tools", "vision", "reasoning", "reasoning_effort"],
-            pricing: { input: 0.6, output: 2.5 },
+            // Baseten prices per token, as decimal strings.
+            pricing: { prompt: "0.0000006", completion: "0.0000025" },
+            description: "Moonshot's multimodal agent model.",
           },
           // Baseten's rows carry modality at the top level, beside features that never say vision.
           {
@@ -289,7 +295,8 @@ describe("listHostedModels for Baseten", () => {
             context_length: 163_840,
             max_completion_tokens: 32_768,
             supported_features: ["tools", "reasoning"],
-            pricing: { input: 0.3, output: 0.5 },
+            pricing: { prompt: "0.0000003", completion: "0.0000005" },
+            description: "",
           },
           {
             id: "zai-org/GLM-5",
@@ -316,6 +323,8 @@ describe("listHostedModels for Baseten", () => {
       modelsURL: "http://localhost/v1/models",
     })
 
+    // Card facts: an empty description is none, prices come out per million tokens, and reasoning
+    // reads from the features either way.
     expect(models).toEqual([
       {
         provider: "baseten",
@@ -323,14 +332,27 @@ describe("listHostedModels for Baseten", () => {
         displayName: "DeepSeek V3.2",
         contextLength: 163_840,
         supportsImageInput: false,
+        maxOutputTokens: 32_768,
+        reasoning: true,
+        price: { input: expect.closeTo(0.3), output: expect.closeTo(0.5) },
       },
-      { provider: "baseten", id: "zai-org/GLM-5", displayName: "GLM 5", supportsImageInput: false },
+      {
+        provider: "baseten",
+        id: "zai-org/GLM-5",
+        displayName: "GLM 5",
+        supportsImageInput: false,
+        reasoning: false,
+      },
       {
         provider: "baseten",
         id: "moonshotai/Kimi-K2.5",
         displayName: "Kimi K2.5",
         contextLength: 262_144,
         supportsImageInput: true,
+        description: "Moonshot's multimodal agent model.",
+        maxOutputTokens: 32_768,
+        reasoning: true,
+        price: { input: expect.closeTo(0.6), output: expect.closeTo(2.5) },
       },
       {
         provider: "baseten",
@@ -338,6 +360,7 @@ describe("listHostedModels for Baseten", () => {
         displayName: "Kimi K3",
         contextLength: 262_144,
         supportsImageInput: true,
+        reasoning: true,
       },
     ])
     expect(fetchMock.mock.calls[0][1]?.headers).toEqual({ authorization: "Bearer bt_test_key" })
@@ -462,6 +485,11 @@ describe("listHostedModels for OpenRouter", () => {
             architecture: { input_modalities: ["text", "image", "file"] },
             supported_parameters: ["reasoning", "tool_choice", "tools"],
             endpoints: ["/api/v1/chat/completions", "/api/v1/responses"],
+            // OpenRouter cuts its descriptions short; only the whole sentences stay.
+            description: "Anthropic's most capable model. It plans long agent runs. The weights...",
+            canonical_slug: "anthropic/claude-opus-5.5-20261007",
+            top_provider: { context_length: 1_000_000, max_completion_tokens: 128_000 },
+            pricing: { prompt: "0.000005", completion: "0.000025" },
           },
           {
             id: "moonshotai/kimi-k3",
@@ -469,6 +497,10 @@ describe("listHostedModels for OpenRouter", () => {
             context_length: 262_144,
             architecture: { input_modalities: ["text"] },
             supported_parameters: ["tools"],
+            // OpenRouter's mark for a price that varies, which a card does not show.
+            pricing: { prompt: "-1", completion: "-1" },
+            // A whole sentence with the ellipsis after it; the point in "2.5" ends no sentence.
+            description: "Kimi K3 extends K2.5 to agents.... ",
           },
           {
             // Batch-only variants are not chat models.
@@ -502,6 +534,11 @@ describe("listHostedModels for OpenRouter", () => {
         contextLength: 1_000_000,
         releasedAt: 1_790_000_000,
         supportsImageInput: true,
+        description: "Anthropic's most capable model. It plans long agent runs.",
+        maxOutputTokens: 128_000,
+        reasoning: true,
+        price: { input: expect.closeTo(5), output: expect.closeTo(25) },
+        canonicalSlug: "anthropic/claude-opus-5.5-20261007",
       },
       {
         provider: "openrouter",
@@ -509,6 +546,8 @@ describe("listHostedModels for OpenRouter", () => {
         displayName: "Kimi K3",
         contextLength: 262_144,
         supportsImageInput: false,
+        description: "Kimi K3 extends K2.5 to agents.",
+        reasoning: false,
       },
     ])
     const url = new URL(String(fetchMock.mock.calls[0][0]))
@@ -559,6 +598,84 @@ describe("listHostedModels for every provider", () => {
       listHostedModels("together", "key", { modelsURL: "http://example.com/models" }),
     ).rejects.toThrow("must use HTTPS")
   })
+
+  it("reads each provider's own fields for a model's card", async () => {
+    const list = (provider: "together" | "primeintellect" | "fireworks", body: unknown) =>
+      listHostedModels(provider, "key", {
+        fetch: (async (input: RequestInfo | URL) =>
+          String(input).includes("/inference/")
+            ? Response.json({ data: [] })
+            : Response.json(body)) as typeof fetch,
+        modelsURL: "http://localhost/models",
+        inferenceModelsURL: "http://localhost/inference/models",
+      })
+
+    // Together prices per million tokens and says nothing of descriptions or reasoning.
+    await expect(
+      list("together", [
+        {
+          ...together("zai-org/GLM-5.3", "chat", "GLM 5.3", 1_048_576),
+          pricing: { input: 1, output: 3.2 },
+        },
+      ]),
+    ).resolves.toEqual([
+      {
+        provider: "together",
+        id: "zai-org/GLM-5.3",
+        displayName: "GLM 5.3",
+        contextLength: 1_048_576,
+        supportsImageInput: false,
+        price: { input: 1, output: 3.2 },
+      },
+    ])
+    // Prime Intellect names its per-million prices, and keeps reasoning and output in its specs.
+    await expect(
+      list("primeintellect", {
+        data: [
+          {
+            id: "qwen/qwen3.5-9b",
+            display_name: "Qwen3.5 9B",
+            description: "A dense multimodal model with reasoning.",
+            context_length: 262_144,
+            specs: { max_output_tokens: 40_960, supports_reasoning: true },
+            supported_parameters: ["tools"],
+            pricing: { input_usd_per_mtok: 0.05, output_usd_per_mtok: 0.15 },
+          },
+        ],
+      }),
+    ).resolves.toEqual([
+      {
+        provider: "primeintellect",
+        id: "qwen/qwen3.5-9b",
+        displayName: "Qwen3.5 9B",
+        contextLength: 262_144,
+        supportsImageInput: false,
+        description: "A dense multimodal model with reasoning.",
+        maxOutputTokens: 40_960,
+        reasoning: true,
+        price: { input: 0.05, output: 0.15 },
+      },
+    ])
+    // Fireworks describes its models, and lists no prices.
+    await expect(
+      list("fireworks", {
+        models: [
+          {
+            ...model("accounts/fireworks/models/glm-5p3", "GLM-5.3", true, true),
+            description: "GLM.",
+          },
+        ],
+      }),
+    ).resolves.toEqual([
+      {
+        provider: "fireworks",
+        id: "accounts/fireworks/models/glm-5p3",
+        displayName: "GLM-5.3",
+        supportsImageInput: false,
+        description: "GLM.",
+      },
+    ])
+  })
 })
 
 function model(
@@ -575,6 +692,98 @@ function model(
 function together(id: string, type: string, display_name: string | null, context_length: number) {
   return { id, object: "model", type, display_name, context_length, organization: id.split("/")[0] }
 }
+
+describe("listModelScores", () => {
+  it("asks OpenRouter for each source apart and joins them by canonical slug", async () => {
+    const bodies: Record<string, unknown[]> = {
+      "artificial-analysis": [
+        {
+          source: "artificial-analysis",
+          model_permaslug: "z-ai/glm-5.3-20261001",
+          intelligence_index: 51,
+          legal_index: 40,
+          coding_index: null,
+        },
+        {
+          source: "artificial-analysis",
+          model_permaslug: "openai/gpt-x",
+          intelligence_index: null,
+        },
+        { source: "artificial-analysis", intelligence_index: 30 },
+      ],
+      openrouter: [
+        {
+          source: "openrouter",
+          model_permaslug: "z-ai/glm-5.3-20261001",
+          benchmark_type: "gpqa_diamond",
+          accuracy: 0.91,
+          avg_cost_per_task: 0.0115,
+        },
+        // A run without a cost cannot sit on the cost axis.
+        { source: "openrouter", model_permaslug: "openai/gpt-x", accuracy: 0.8 },
+      ],
+      // Each Design Arena row rates one category; the ones Otis names become areas.
+      "design-arena": [
+        { source: "design-arena", model_permaslug: "openai/gpt-x", category: "website", elo: 1530 },
+        {
+          source: "design-arena",
+          model_permaslug: "openai/gpt-x",
+          category: "asciiart",
+          elo: 1400,
+        },
+      ],
+    }
+    // OpenRouter's model list ties each canonical slug to the id every provider's copy is keyed by.
+    const listed = (id: string, canonical_slug: string) => ({
+      id,
+      name: id,
+      canonical_slug,
+      supported_parameters: ["tools"],
+      architecture: { input_modalities: ["text"] },
+    })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = new URL(String(input))
+      if (url.pathname === "/api/v1/models")
+        return Response.json({
+          data: [
+            listed("z-ai/glm-5.3", "z-ai/glm-5.3-20261001"),
+            listed("z-ai/glm-5.3:free", "z-ai/glm-5.3-20261001"),
+            listed("openai/gpt-x", "openai/gpt-x"),
+            listed("unscored/model", "unscored/model-1"),
+          ],
+        })
+      return Response.json({ data: bodies[url.searchParams.get("source") ?? ""] })
+    })
+
+    await expect(
+      listModelScores(" or_key ", { fetch: fetchMock as typeof fetch }),
+    ).resolves.toEqual({
+      glm53: {
+        intelligence: 51,
+        gpqa: { accuracy: 0.91, costPerTask: 0.0115 },
+        areas: { legal: 40 },
+      },
+      gptx: { areas: { websites: 1530 } },
+    })
+    expect(fetchMock.mock.calls.map(([input]) => String(input)).slice(0, 3)).toEqual([
+      "https://openrouter.ai/api/v1/benchmarks?source=artificial-analysis",
+      "https://openrouter.ai/api/v1/benchmarks?source=openrouter&benchmark_type=gpqa_diamond",
+      "https://openrouter.ai/api/v1/benchmarks?source=design-arena",
+    ])
+    expect(fetchMock.mock.calls[0][1]?.headers).toEqual({ authorization: "Bearer or_key" })
+  })
+
+  it("names OpenRouter when it refuses, and rejects a body without data", async () => {
+    await expect(
+      listModelScores("key", {
+        fetch: (async () => new Response("slow down", { status: 429 })) as typeof fetch,
+      }),
+    ).rejects.toThrow("OpenRouter")
+    await expect(
+      listModelScores("key", { fetch: (async () => Response.json({})) as typeof fetch }),
+    ).rejects.toThrow("OpenRouter benchmarks response was invalid.")
+  })
+})
 
 describe("hostedProviderReachable", () => {
   it("counts any answer as reachable, sending no key, and a failed connection as not", async () => {

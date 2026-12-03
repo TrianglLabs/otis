@@ -154,6 +154,7 @@ export function fakeApi(
     refreshSessions: vi.fn(async () => {}),
     listModels: vi.fn(async () => []),
     listModelCatalogs: vi.fn(async () => ({ local: [] })),
+    listModelScores: vi.fn(async () => ({})),
     setModelsHidden: vi.fn(async () => {}),
     setModelFavorite: vi.fn(async () => {}),
     setPrimeTeamId: vi.fn(async () => {}),

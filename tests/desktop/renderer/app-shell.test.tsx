@@ -394,6 +394,7 @@ describe("AppShell settings navigation", () => {
     const tabs = within(sidebar).getAllByRole("tab")
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       "Inference",
+      "Model comparison",
       "Extensions",
       "Appearance",
       "General",
@@ -405,6 +406,8 @@ describe("AppShell settings navigation", () => {
     expect(screen.getByText("Providers")).toBeTruthy()
 
     fireEvent.keyDown(tabs[0], { key: "ArrowDown" })
+    expect(screen.getByRole("tabpanel", { name: "Model comparison" })).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Model comparison" }), { key: "ArrowDown" })
     expect(screen.getByRole("tabpanel", { name: "Extensions" })).toBeTruthy()
     expect(screen.getByText("Installed skills")).toBeTruthy()
 
@@ -685,6 +688,7 @@ describe("AppShell settings navigation", () => {
           displayName: "Kimi",
           contextLength: 262_144,
           supportsImageInput: false,
+          description: "Moonshot's agentic coding model.",
         },
         {
           provider: "fireworks" as const,
@@ -775,12 +779,161 @@ describe("AppShell settings navigation", () => {
         .getAttribute("aria-checked"),
     ).toBe("true")
 
+    // A model's info button opens its card over the list, which stays as it was. Settings only
+    // shows models, so the card has no button to use one; Escape closes the card, not Settings.
+    fireEvent.click(fireworks.getByRole("button", { name: "About Kimi" }))
+    const dialog = screen.getByRole("dialog", { name: "Kimi" })
+    const card = within(dialog)
+    expect(card.getByText("Moonshot AI · Fireworks AI")).toBeTruthy()
+    expect(card.getByText("Moonshot's agentic coding model.")).toBeTruthy()
+    expect(card.queryByRole("button", { name: "Use this model" })).toBeNull()
+    expect(fireworks.getAllByRole("switch")).toHaveLength(2)
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "Kimi" })).toBeNull()
+    expect(screen.getByRole("tabpanel", { name: "Inference" })).toBeTruthy()
+
     // A keyed provider without models says so once its tab is chosen; an unkeyed one has no tab.
     fireEvent.click(panel.getByRole("tab", { name: "Together AI" }))
     expect(
       within(panel.getByRole("tabpanel", { name: "Together AI" })).getByText("No models listed."),
     ).toBeTruthy()
     expect(panel.queryByRole("tab", { name: "Baseten" })).toBeNull()
+  })
+
+  it("compares every provider's scored models on a Pareto chart and a ranked table", async () => {
+    const openrouter = (id: string, name: string, input: number, output: number) => ({
+      provider: "openrouter" as const,
+      id,
+      displayName: name,
+      supportsImageInput: false,
+      price: { input, output },
+      canonicalSlug: `${id}-20261001`,
+    })
+    const listModelCatalogs = vi.fn(async () => ({
+      openrouter: [
+        openrouter("z-ai/glm-5.3", "GLM 5.3", 1, 3),
+        openrouter("acme/cheap", "Cheap", 0.1, 0.2),
+        openrouter("acme/pricey", "Pricey", 10, 30),
+      ],
+      // The same GLM 5.3, cheaper here: it counts once, at this price.
+      together: [
+        {
+          provider: "together" as const,
+          id: "zai-org/GLM-5.3",
+          displayName: "GLM 5.3",
+          supportsImageInput: false,
+          price: { input: 0.6, output: 1.2 },
+        },
+        // No benchmark covers it: it stays out of the comparison, counted as unscored.
+        {
+          provider: "together" as const,
+          id: "acme/unscored",
+          displayName: "Unscored",
+          supportsImageInput: false,
+          price: { input: 0.2, output: 0.2 },
+        },
+      ],
+      local: [],
+    }))
+    // Keyed by scoreKey, which every provider's copy of a model shares.
+    const listModelScores = vi.fn(async () => ({
+      glm53: {
+        intelligence: 51,
+        gpqa: { accuracy: 0.91, costPerTask: 0.01 },
+        areas: { websites: 1500, legal: 60 },
+      },
+      cheap: { intelligence: 20, areas: { websites: 1600 } },
+      pricey: { intelligence: 40 },
+    }))
+    const configured = {
+      fireworks: false,
+      together: true,
+      baseten: false,
+      primeintellect: false,
+      river: false,
+      openrouter: true,
+    }
+    await renderApp(
+      fakeApi({
+        listModelCatalogs,
+        listModelScores,
+        getSnapshot: vi.fn(async () => ({ ...SNAPSHOT, hostedConfigured: configured })),
+      }),
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Model comparison" }))
+    const page = within(screen.getByRole("tabpanel", { name: "Model comparison" }))
+    await page.findByText("Pareto front", { selector: ".settingsPareto-title" })
+
+    // Ranked by score; GLM 5.3 at Together's price, blended three input to one output.
+    const rows = [...document.querySelectorAll("button.settingsCompare-row")]
+    expect(rows.map((row) => row.querySelector(".settingsCompare-name")?.textContent)).toEqual([
+      "GLM 5.3Best value",
+      "Pricey",
+      "CheapBest value",
+    ])
+    expect(rows[0].textContent).toContain("Together AI")
+    expect(rows[0].textContent).toContain("$0.75")
+    // A dot per model; the cheapest model and the best for its price make the front.
+    expect(document.querySelectorAll(".settingsPareto-dot")).toHaveLength(3)
+    expect(document.querySelectorAll(".settingsPareto-dot.front")).toHaveLength(2)
+    expect(
+      page.getByText("3 of the 4 hosted models you can use have scores.", { exact: false }),
+    ).toBeTruthy()
+
+    // Best for: in each area, the model you can use that scores highest there.
+    const best = within(page.getByRole("region", { name: "Best for" }))
+    expect(
+      best
+        .getAllByRole("button")
+        .map((tile) => [
+          tile.querySelector(".settingsBest-area")?.textContent,
+          tile.querySelector(".settingsBest-model")?.lastChild?.textContent,
+        ]),
+    ).toEqual([
+      ["Websites", "Cheap"],
+      ["Legal", "GLM 5.3"],
+    ])
+
+    // The pointer picks the nearest dot and shows its figures in a tip; a click opens its card.
+    const canvas = document.querySelector(".settingsPareto-canvas") as HTMLElement
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 720, height: 340 }) as DOMRect
+    const dots = [...document.querySelectorAll<SVGCircleElement>(".settingsPareto-dot")]
+    const pricey = dots.find((dot) => !dot.classList.contains("front")) as SVGCircleElement
+    fireEvent.pointerMove(canvas, {
+      clientX: Number(pricey.getAttribute("cx")) + 3,
+      clientY: Number(pricey.getAttribute("cy")) - 2,
+    })
+    const tip = document.querySelector(".settingsPareto-tip") as HTMLElement
+    expect(tip.textContent).toContain("Pricey")
+    expect(tip.textContent).toContain("Intelligence40")
+    fireEvent.pointerLeave(canvas)
+    expect(document.querySelector(".settingsPareto-tip")).toBeNull()
+
+    // A row opens the model's card over the page, with its scores and its place on the front.
+    fireEvent.click(rows[0])
+    const dialog = screen.getByRole("dialog", { name: "GLM 5.3" })
+    const card = within(dialog)
+    expect(card.getByText("Z.ai · Together AI")).toBeTruthy()
+    expect(card.getByText("Best value")).toBeTruthy()
+    // Each score in a tile of its own, saying where it comes from.
+    const scores = [...dialog.querySelectorAll(".modelCard-score")].map((tile) => tile.textContent)
+    expect(scores).toEqual([
+      "51IntelligenceArtificial Analysis Intelligence Index",
+      "91%GPQAOpenRouter's GPQA Diamond accuracy, at $0.01 a question",
+    ])
+    expect(page.getByRole("region", { name: "Best for" })).toBeTruthy()
+    fireEvent.click(card.getByRole("button", { name: "Models" }))
+    expect(screen.queryByRole("dialog", { name: "GLM 5.3" })).toBeNull()
+  })
+
+  it("asks for an OpenRouter key before comparing models", async () => {
+    const listModelScores = vi.fn(async () => ({}))
+    await renderApp(fakeApi({ listModelScores, getSnapshot: vi.fn(async () => SNAPSHOT) }))
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Model comparison" }))
+    expect(screen.getByText(/Add an OpenRouter key under Inference/)).toBeTruthy()
+    expect(listModelScores).not.toHaveBeenCalled()
   })
 
   it("searches, groups, pages, and bulk-toggles a long hosted catalog", async () => {

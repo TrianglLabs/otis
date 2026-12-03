@@ -1,4 +1,5 @@
 import {
+  Brain,
   Check,
   ChevronLeft,
   CircleMinus,
@@ -16,9 +17,11 @@ import {
   Trash2,
 } from "lucide-react"
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { localThinkingCapability } from "../../../../inference/local-thinking.js"
-import { type LocalModelCard, localModelCard } from "../../../../inference/model-cards.js"
+import { localModelCard } from "../../../../inference/model-cards.js"
 import type {
+  HostedPickerChoice,
   LocalPickerChoice,
   ModelPickerChoice,
   ModelPickerItem,
@@ -29,11 +32,17 @@ import {
   modelVendor,
   pickerItemKey,
 } from "../../../../inference/picker-filter.js"
+import {
+  HOSTED_PROVIDER_INFO,
+  isHostedProvider,
+  type ModelScores,
+  scoreKey,
+} from "../../../../inference/types.js"
 import { Button, IconButton } from "../../components/Button.js"
 import { Icon, VendorMark } from "../../components/Icon.js"
 import { CubeLoader } from "../../components/OtisMark.js"
 import { ProgressStop } from "../../components/Progress.js"
-import { formatContextWindow, formatMemory } from "../../format.js"
+import { formatContextWindow, formatMemory, formatUsd } from "../../format.js"
 import { useI18n } from "../../i18n/index.js"
 import { useDesktop, useDesktopState, useScrollbarFlash } from "../../runtime.js"
 import {
@@ -50,16 +59,16 @@ import {
  * the rows by name, id, or provider. Selection resolves through the main process, which
  * owns the model host. Downloaded managed-local models carry a delete affordance: hover the row,
  * confirm, and the main process removes the cached GGUFs — stopping the server and clearing the
- * selection first when that model is the active one. A managed-local row carries an info
- * affordance that pushes the model's card over the list: what it is, where it is strongest and
- * weakest by its author's account, its figures on this machine, and a button to select it. A
- * heart favorites any row, listing it under Favorites on top with its provider named.
+ * selection first when that model is the active one. A hosted or curated managed-local row carries
+ * an info affordance that pushes the model's card over the list (see ModelCard). A heart favorites
+ * any row, listing it under Favorites on top with its provider named.
  */
 export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { api } = useDesktop()
   const { t } = useI18n()
   const state = useDesktopState("modelLoad", "favoriteModels")
   const [items, setItems] = useState<ModelPickerItem[]>()
+  const [scores, setScores] = useState<ModelScores>()
   const [query, setQuery] = useState("")
   const [listError, setListError] = useState<string>()
   const [actionError, setActionError] = useState<string>()
@@ -67,7 +76,7 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
   // The row being deleted, while the main process removes the GGUFs: the row shows progress and
   // every conflicting control (select, other deletes) stays disabled until it settles.
   const [deletingKey, setDeletingKey] = useState<string>()
-  // The managed-local model whose card is pushed over the list.
+  // The model whose card is pushed over the list.
   const [detailKey, setDetailKey] = useState<string>()
   const modelLoad = state?.modelLoad ?? null
   const favorites = new Set(state?.favoriteModels)
@@ -89,6 +98,8 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
   useEffect(() => {
     if (open) {
       void load()
+      // Optional: without them, or an OpenRouter key, the rows and cards go without scores.
+      void api.listModelScores().then(setScores, () => {})
       inputRef.current?.focus()
       return
     }
@@ -96,7 +107,7 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
     setActionError(undefined)
     setConfirmingDeleteKey(undefined)
     setDetailKey(undefined)
-  }, [open, load])
+  }, [open, load, api])
 
   // The list opens on the active model, as a menu opens on its checked item: once on the rows
   // kept from the last open, and again when the fresh catalog lands. Its section's heading leads
@@ -154,10 +165,9 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
   const noMatches =
     items !== undefined && query.trim() !== "" && !rows.some((r) => r.kind === "model")
   const detail = rows.find(
-    (row): row is LocalPickerChoice =>
-      row.kind === "model" && row.provider === "local" && pickerItemKey(row) === detailKey,
+    (row): row is LocalPickerChoice | HostedPickerChoice =>
+      row.kind === "model" && hasModelCard(row) && pickerItemKey(row) === detailKey,
   )
-  const detailCard = detail && localModelCard(detail.id)
   const select = async (key: string) => {
     setActionError(undefined)
     const result = await api.selectModel(key)
@@ -187,10 +197,10 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
         aria-label={t("models.select")}
         hidden={!open}
       >
-        {detail && detailCard ? (
+        {detail ? (
           <ModelCard
             item={detail}
-            card={detailCard}
+            score={scoreOf(scores, detail)}
             error={actionError}
             busy={modelLoad?.status.kind === "progress"}
             onBack={() => setDetailKey(undefined)}
@@ -330,14 +340,20 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
                             ) : null}
                           </span>
                           <span className={detailClass}>
-                            {status?.label ?? <ModelDetail item={item} favorite={favorite} />}
+                            {status?.label ?? (
+                              <ModelDetail
+                                item={item}
+                                favorite={favorite}
+                                intelligence={scoreOf(scores, item)?.intelligence}
+                              />
+                            )}
                           </span>
                         </span>
                       </button>
                       {/* The active row is the highlighted one; its rail holds the info and trash
                         affordances, shown on hover. Cancel and download have their own
                         slots only while they apply. */}
-                      {item.provider === "local" && localModelCard(item.id) ? (
+                      {hasModelCard(item) ? (
                         <IconButton
                           icon={Info}
                           label={t("models.cardAbout", { name: item.displayName })}
@@ -415,96 +431,263 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
   )
 }
 
-/** A row's detail line — context, modality with its icon — shared with Settings. */
-export function ModelDetail({ item, favorite }: { item: ModelPickerChoice; favorite?: boolean }) {
+/**
+ * A model's card over the page it was opened from, which stays as it was behind it. The backdrop,
+ * Escape, or the card's back link closes it. It renders into the body, above Settings.
+ */
+export function ModelCardDialog({
+  item,
+  score,
+  onClose,
+}: {
+  item: LocalPickerChoice | HostedPickerChoice
+  score?: ModelScores[string] & { front?: boolean }
+  onClose: () => void
+}) {
   const { t } = useI18n()
-  return pickerDetailParts(item, t, favorite).map((part, index) => (
-    <Fragment key={`${part.label}-${index}`}>
-      {index > 0 ? <span aria-hidden>·</span> : null}
-      <span
-        className={
-          part.modality ? `modelPicker-modality modelPicker-modality-${part.modality}` : undefined
-        }
+  const dialog = useRef<HTMLDivElement>(null)
+  useEffect(() => dialog.current?.focus(), [])
+  return createPortal(
+    <>
+      <button
+        type="button"
+        className="overlayBackdrop"
+        aria-label={t("models.cardBack")}
+        onClick={onClose}
+      />
+      <div
+        ref={dialog}
+        className="popover modelCardDialog noDrag"
+        role="dialog"
+        aria-modal="true"
+        aria-label={item.displayName}
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose()
+        }}
       >
-        {part.modality ? <Icon icon={part.modality === "vision" ? Eye : Text} size={11} /> : null}
-        {part.label}
-      </span>
-    </Fragment>
-  ))
+        <ModelCard item={item} score={score} onBack={onClose} />
+      </div>
+    </>,
+    document.body,
+  )
 }
 
 /**
- * A managed-local model's card, pushed over the catalog list. The curated copy comes from the
- * author's model card; the figures strip comes from the picker's fit for this machine; the button
- * beside the name selects the model, downloading it first when it is not cached.
+ * A row's detail line — context, modality with its icon, and a hosted model's Intelligence Index
+ * where OpenRouter scores it — shared with Settings.
  */
-function ModelCard({
+export function ModelDetail({
   item,
-  card,
+  favorite,
+  intelligence,
+}: {
+  item: ModelPickerChoice
+  favorite?: boolean
+  intelligence?: number
+}) {
+  const { t } = useI18n()
+  return (
+    <>
+      {pickerDetailParts(item, t, favorite).map((part, index) => (
+        <Fragment key={`${part.label}-${index}`}>
+          {index > 0 ? <span aria-hidden>·</span> : null}
+          <span
+            className={
+              part.modality
+                ? `modelPicker-modality modelPicker-modality-${part.modality}`
+                : undefined
+            }
+          >
+            {part.modality ? (
+              <Icon icon={part.modality === "vision" ? Eye : Text} size={11} />
+            ) : null}
+            {part.label}
+          </span>
+        </Fragment>
+      ))}
+      {intelligence !== undefined ? (
+        <>
+          <span aria-hidden>·</span>
+          <span
+            className="modelPicker-intelligence"
+            data-tip={`${t("models.factIntelligenceTerm")} · ${t("models.factIntelligenceHint")}`}
+          >
+            <Icon icon={Brain} size={11} />
+            {intelligence}
+          </span>
+        </>
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * A hosted model's benchmark scores. Not a local model's: its weights may share a name with a
+ * hosted one, but run compressed.
+ */
+export function scoreOf(scores: ModelScores | undefined, item: ModelPickerChoice) {
+  return isHostedProvider(item.provider) ? scores?.[scoreKey(item.id)] : undefined
+}
+
+/** A model with a card: any hosted model, from its provider's list, or a curated local one. */
+export function hasModelCard(
+  item: ModelPickerChoice,
+): item is LocalPickerChoice | HostedPickerChoice {
+  return item.provider === "local" ? !!localModelCard(item.id) : isHostedProvider(item.provider)
+}
+
+/**
+ * A model's card, pushed over a model list. A managed-local model's curated copy comes from the
+ * author's model card and its figures from the picker's fit for this machine; a hosted model's
+ * description and figures come from its provider's list. The button beside the name selects the
+ * model, downloading a local one first when it is not cached; a list that only shows models
+ * passes no `onSelect` and gets no button.
+ */
+export function ModelCard({
+  item,
+  score,
   error,
   busy,
   onBack,
   onSelect,
 }: {
-  item: LocalPickerChoice
-  card: LocalModelCard
+  item: LocalPickerChoice | HostedPickerChoice
+  /** A hosted model's benchmark scores, and whether it is on the Pareto front shown beside it. */
+  score?: ModelScores[string] & { front?: boolean }
   error?: string
-  busy: boolean
+  busy?: boolean
   onBack: () => void
-  onSelect: () => void
+  onSelect?: () => void
 }) {
   const { t, locale } = useI18n()
-  const thinking = localThinkingCapability(item.id)
-  const facts = localModelFacts(item, t, locale)
-  const fact = (term: string) => facts.find((entry) => entry.term === term)
-  const quality = fact(t("models.factQualityTerm"))
-  const bits = Number(item.quant?.match(/\d+/)?.[0])
-  const last = thinking?.levels[thinking.levels.length - 1]
-  // An estimate until the model loads, marked as the row marks it with "Est.".
-  const context = formatContextWindow(item.contextLength).replace(/^~/, "")
-  const stats: { term: string; value: string; hint?: string; cpu?: boolean }[] = [
-    {
-      term: t("models.factContextTerm"),
-      value: item.loadedContextLength === undefined ? `~${context}` : context,
-      hint: fact(t("models.factContextTerm"))?.hint,
-    },
-    ...(item.memoryBytes !== undefined
+  const vendor = modelVendor(item)
+  const card = item.provider === "local" ? localModelCard(item.id) : undefined
+  const provider = item.provider === "local" ? "" : HOSTED_PROVIDER_INFO[item.provider].name
+  const summary = card?.summary ?? (item.provider === "local" ? undefined : item.description)
+  // A figure's hint shows on hover; its caption, under the figure.
+  let stats: { term: string; value: string; hint?: string; caption?: string; cpu?: boolean }[]
+  if (item.provider === "local") {
+    const thinking = localThinkingCapability(item.id)
+    const facts = localModelFacts(item, t, locale)
+    const fact = (term: string) => facts.find((entry) => entry.term === term)
+    const quality = fact(t("models.factQualityTerm"))
+    const bits = Number(item.quant?.match(/\d+/)?.[0])
+    const last = thinking?.levels[thinking.levels.length - 1]
+    // An estimate until the model loads, marked as the row marks it with "Est.".
+    const context = formatContextWindow(item.contextLength).replace(/^~/, "")
+    stats = [
+      {
+        term: t("models.factContextTerm"),
+        value: item.loadedContextLength === undefined ? `~${context}` : context,
+        hint: fact(t("models.factContextTerm"))?.hint,
+      },
+      ...(item.memoryBytes !== undefined
+        ? [
+            {
+              term: t("models.factMemoryTerm"),
+              value: formatMemory(item.memoryBytes),
+              hint: item.cpuOffload ? t("models.partlyOnCpu") : undefined,
+              cpu: item.cpuOffload,
+            },
+          ]
+        : []),
+      ...(quality
+        ? [
+            {
+              term: quality.term,
+              value: bits >= 16 ? quality.value : t("models.cardBits", { bits }),
+              hint: `${quality.value} · ${quality.hint}`,
+            },
+          ]
+        : []),
+      {
+        term: t("models.factInputTerm"),
+        value: t(item.supportsImageInput ? "models.vision" : "models.text"),
+      },
+      {
+        term: t("thinking.label"),
+        value:
+          thinking && last
+            ? `${t(`thinking.${thinking.levels[0]}`)} – ${t(`thinking.${last}`)}`
+            : t("models.cardThinkingNone"),
+        hint: thinking
+          ? t("models.cardThinking", {
+              levels: thinking.levels.map((level) => t(`thinking.${level}`)).join(", "),
+              level: t(`thinking.${thinking.defaultLevel}`),
+            })
+          : undefined,
+      },
+    ]
+  } else {
+    const { price } = item
+    stats = [
+      ...(item.contextLength
+        ? [{ term: t("models.factContextTerm"), value: formatContextWindow(item.contextLength) }]
+        : []),
+      // A reply limit reads as a round figure; its exact count is not what matters.
+      ...(item.maxOutputTokens
+        ? [
+            {
+              term: t("models.factOutputTerm"),
+              value: formatContextWindow(item.maxOutputTokens).replace(/^~/, ""),
+            },
+          ]
+        : []),
+      {
+        term: t("models.factInputTerm"),
+        value: t(item.supportsImageInput ? "models.vision" : "models.text"),
+      },
+      ...(item.reasoning === undefined
+        ? []
+        : [
+            {
+              term: t("thinking.label"),
+              value: t(item.reasoning ? "models.cardThinkingOn" : "models.cardThinkingOff"),
+            },
+          ]),
+      ...(price
+        ? [
+            {
+              term: t("models.factPriceTerm"),
+              value:
+                price.input === 0 && price.output === 0
+                  ? t("models.cardFree")
+                  : `${formatUsd(price.input, locale)} / ${formatUsd(price.output, locale)}`,
+              caption: t("models.factPriceHint"),
+            },
+          ]
+        : []),
+    ]
+  }
+  // A hosted model's scores, each with where it comes from, in tiles of their own.
+  const scoreStats = [
+    ...(score?.intelligence !== undefined
       ? [
           {
-            term: t("models.factMemoryTerm"),
-            value: formatMemory(item.memoryBytes),
-            hint: item.cpuOffload ? t("models.partlyOnCpu") : undefined,
-            cpu: item.cpuOffload,
+            term: t("models.factIntelligenceTerm"),
+            value: String(score.intelligence),
+            hint: t("models.factIntelligenceHint"),
           },
         ]
       : []),
-    ...(quality
+    ...(score?.gpqa
       ? [
           {
-            term: quality.term,
-            value: bits >= 16 ? quality.value : t("models.cardBits", { bits }),
-            hint: `${quality.value} · ${quality.hint}`,
+            term: t("models.factGpqaTerm"),
+            value: `${Math.round(score.gpqa.accuracy * 100)}%`,
+            hint: t("models.factGpqaHint", { cost: formatUsd(score.gpqa.costPerTask, locale) }),
           },
         ]
       : []),
-    {
-      term: t("models.factInputTerm"),
-      value: t(item.supportsImageInput ? "models.vision" : "models.text"),
-    },
-    {
-      term: t("thinking.label"),
-      value:
-        thinking && last
-          ? `${t(`thinking.${thinking.levels[0]}`)} – ${t(`thinking.${last}`)}`
-          : t("models.cardThinkingNone"),
-      hint: thinking
-        ? t("models.cardThinking", {
-            levels: thinking.levels.map((level) => t(`thinking.${level}`)).join(", "),
-            level: t(`thinking.${thinking.defaultLevel}`),
-          })
-        : undefined,
-    },
   ]
+  // A hosted model's maker, whose servers run it, and when it came out.
+  const released =
+    item.provider === "local" || !item.releasedAt
+      ? undefined
+      : new Intl.DateTimeFormat(locale, { month: "short", year: "numeric" }).format(
+          item.releasedAt * 1000,
+        )
   return (
     <article className="modelCard" aria-label={item.displayName}>
       <div className="modelCard-bar">
@@ -516,39 +699,59 @@ function ModelCard({
       <div className="modelCard-scroll">
         <header className="modelCard-hero">
           <div className="modelCard-headline">
-            <VendorMark
-              vendor={modelVendor(item)}
-              label={item.displayName}
-              className="modelCard-mark"
-            />
+            <VendorMark vendor={vendor} label={item.displayName} className="modelCard-mark" />
             <div className="modelCard-naming">
               <h2 className="modelCard-title">
                 {item.displayName}
-                {item.recommended ? (
+                {"recommended" in item && item.recommended ? (
                   <span className="modelPicker-recommended" title={t("common.recommended")}>
                     <Icon icon={Star} size={14} />
                   </span>
                 ) : null}
               </h2>
-              <div className="modelCard-author">{card.author}</div>
+              <div className="modelCard-author">
+                {card?.author ?? [vendor?.name, provider, released].filter(Boolean).join(" · ")}
+                {score?.front ? (
+                  <span className="paretoFront" data-tip={t("settings.paretoNote")}>
+                    {t("models.paretoFront")}
+                  </span>
+                ) : null}
+              </div>
             </div>
             {!item.available || item.active ? (
               <span className="modelCard-state">
                 {item.active ? t("models.cardActive") : item.availabilityLabel}
               </span>
-            ) : (
+            ) : onSelect ? (
               <Button variant="primary" size="sm" disabled={busy} onClick={onSelect}>
-                {item.downloaded ? null : <Icon icon={Download} size={12} />}
-                {t(item.downloaded ? "models.cardUse" : "models.cardDownloadUse")}
+                {item.provider !== "local" || item.downloaded ? null : (
+                  <Icon icon={Download} size={12} />
+                )}
+                {t(
+                  item.provider !== "local" || item.downloaded
+                    ? "models.cardUse"
+                    : "models.cardDownloadUse",
+                )}
               </Button>
-            )}
+            ) : null}
           </div>
           {error ? <p className="modelCard-error">{error}</p> : null}
-          <p className="modelCard-summary">{card.summary}</p>
+          {summary ? <p className="modelCard-summary">{summary}</p> : null}
         </header>
-        <dl className="modelCard-stats">
+        {scoreStats.length ? (
+          <dl className="modelCard-scores">
+            {scoreStats.map((stat) => (
+              <div key={stat.term} className="modelCard-score">
+                <dd>{stat.value}</dd>
+                <dt>{stat.term}</dt>
+                <span>{stat.hint}</span>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        <dl className="modelCard-metrics">
           {stats.map((stat) => (
-            <div key={stat.term} className="modelCard-stat" title={stat.hint}>
+            <div key={stat.term} className="modelCard-metric" data-tip={stat.hint}>
               <dt>{stat.term}</dt>
               <dd>
                 {stat.value}
@@ -558,14 +761,16 @@ function ModelCard({
                   </span>
                 ) : null}
               </dd>
+              {stat.caption ? <span className="modelCard-caption">{stat.caption}</span> : null}
             </div>
           ))}
         </dl>
-        {(
-          [
-            ["best", t("models.cardBestAt"), card.bestAt, CirclePlus],
-            ["worst", t("models.cardWorstAt"), card.worstAt, CircleMinus],
-          ] as const
+        {(card
+          ? ([
+              ["best", t("models.cardBestAt"), card.bestAt, CirclePlus],
+              ["worst", t("models.cardWorstAt"), card.worstAt, CircleMinus],
+            ] as const)
+          : []
         ).map(([tone, heading, claims, glyph]) => (
           <section key={tone} className="modelCard-section">
             <h3 className="modelCard-heading">{heading}</h3>
@@ -581,12 +786,16 @@ function ModelCard({
             </ul>
           </section>
         ))}
-        <p className="modelCard-source">
-          {t("models.cardSourceNote")}{" "}
-          <a href={card.source} target="_blank" rel="noreferrer">
-            {t("models.cardSource")}
-          </a>
-        </p>
+        {card ? (
+          <p className="modelCard-source">
+            {t("models.cardSourceNote")}{" "}
+            <a href={card.source} target="_blank" rel="noreferrer">
+              {t("models.cardSource")}
+            </a>
+          </p>
+        ) : (
+          <p className="modelCard-source">{t("models.cardHostedSource", { provider })}</p>
+        )}
       </div>
     </article>
   )

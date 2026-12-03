@@ -1,5 +1,41 @@
 /* Shared primitives: buttons, icon buttons, markdown, code blocks. */
 
+/*
+ * A hover tip for any element that carries one in `data-tip`, set like the Usage charts' tips.
+ * It is anchored to the hovered element but placed on the top layer's terms, so a scrolling or
+ * clipping box around the element (a list, a truncated line) cannot cut it; with no room above,
+ * it flips below.
+ */
+[data-tip]:hover {
+  anchor-name: --tip;
+}
+
+[data-tip]:hover::after {
+  content: attr(data-tip);
+  position: fixed;
+  position-anchor: --tip;
+  position-area: top;
+  position-try-fallbacks: flip-block;
+  margin: 6px 0;
+  z-index: 3;
+  width: max-content;
+  max-width: 260px;
+  padding: 6px 9px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.4;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+  pointer-events: none;
+}
+
 /* Shared overlay scaffolding: the dimmed click-catcher behind modal dialogs and the centered panel's enter
    animation. Used by the model picker and the subagent trace view. */
 
