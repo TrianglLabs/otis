@@ -44,6 +44,8 @@ type LocalModelPacking = {
   /** Set when this packing lives in another repository than the model's. */
   ggufRepo?: string
   ggufRevision?: string
+  /** As a model's `lazyBytes`, for this packing's own files. */
+  lazyBytes?: number
   /** Prefer this packing when the applicable memory limit matches. */
   useWhen?: {
     maximumDedicatedGpuMemoryBytes?: number
@@ -584,6 +586,8 @@ function packed(model: LocalModelSpec, packing: LocalModelPacking): LocalModelSp
     ...model,
     ggufFiles: packing.ggufFiles,
     quant: packing.quant,
+    // What stays on disk belongs to the files, so it comes with them, never from the model.
+    lazyBytes: packing.lazyBytes,
     ggufRepo: packing.ggufRepo ?? model.ggufRepo,
     ggufRevision: packing.ggufRevision ?? model.ggufRevision,
   }

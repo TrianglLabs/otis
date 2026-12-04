@@ -203,8 +203,9 @@ jobs:
     name: Desktop (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
     needs: release
-    # The tag it builds from already exists when only the desktop apps are being redone.
-    if: ${{ always() && needs.release.result != 'failure' && needs.release.result != 'cancelled' }}
+    # After a release that published its tag, or alone when only the desktop apps are being redone
+    # for a tag that already exists; never after verification or a build failed, with no tag.
+    if: ${{ !cancelled() && (needs.release.result == 'success' || inputs.desktop_only) }}
     env:
       VERSION: ${{ inputs.version }}
     strategy:

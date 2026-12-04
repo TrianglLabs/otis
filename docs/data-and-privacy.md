@@ -84,9 +84,9 @@ expand on request in the desktop app.
 - While the terminal or desktop app runs, Otis checks whether the hosted providers its sessions use, and Exa's and
   Parallel's MCP endpoints, can be reached: when the machine's network addresses change, when a request cannot get
   through, and every 30 seconds while one cannot. Each check is a `HEAD` request to the provider's public model-list
-  URL or to the web service's endpoint, with no key and no conversation content. While neither Exa nor Parallel can be
-  reached, models are not offered the web tools. While no provider answers, sessions move to a model on this machine until the network returns, unless
-  Local model when offline is switched off. With it on, Otis also downloads, while online, the pinned llama.cpp
+  URL or to the web service's endpoint, with no key and no conversation content. While neither Exa nor Parallel can
+  be reached, models are not offered the web tools. While no provider answers, sessions move to a model on this
+  machine until the network returns, unless Local model when offline is switched off. With it on, Otis also downloads, while online, the pinned llama.cpp
   runtime that model needs from the llama.cpp GitHub releases, verified like every runtime download.
 - NVIDIA PAIR traffic goes to a loopback proxy. PAIR owns communication and routing within the user's cluster.
 - Web search and page reading go directly to Exa's MCP from the local runtime, on its keyless free tier: the

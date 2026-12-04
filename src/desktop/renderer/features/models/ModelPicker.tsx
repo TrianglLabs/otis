@@ -84,20 +84,27 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
-  // The catalog and its scores. An answer the same as the last keeps the state as it was, so no
-  // row renders again for nothing.
+  // The catalog and its scores. Loads overlap, as one at mount and one at an early open, and may
+  // answer out of order, so only the latest one's answers apply. An answer the same as the last
+  // keeps the state as it was, so no row renders again for nothing.
+  const latestLoad = useRef(0)
   const load = useCallback(async () => {
+    const id = ++latestLoad.current
     // Optional: without them, or an OpenRouter key, the cards go without scores.
     void api.listModelScores().then(
-      (next) => setScores((last) => sameOr(last, next)),
+      (next) => {
+        if (id === latestLoad.current) setScores((last) => sameOr(last, next))
+      },
       () => {},
     )
     try {
       const next = await api.listModels()
+      if (id !== latestLoad.current) return
       setItems((last) => sameOr(last, next))
       setListError(undefined)
     } catch (error) {
-      setListError(error instanceof Error ? error.message : String(error))
+      if (id === latestLoad.current)
+        setListError(error instanceof Error ? error.message : String(error))
     }
   }, [api])
 

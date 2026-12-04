@@ -92,6 +92,36 @@ async function openPicker(overrides: Partial<DesktopApi> = {}) {
 
 afterEach(() => cleanup())
 
+describe("model catalog loading", () => {
+  it("loads at mount, so the first open shows rows, and keeps the newest load's answer", async () => {
+    const answers: ((items: ModelPickerItem[]) => void)[] = []
+    const listModels = vi.fn(
+      () => new Promise<ModelPickerItem[]>((resolve) => answers.push(resolve)),
+    )
+    const api = fakeApi(SNAPSHOT, { listModels })
+    const store = new DesktopViewStore(api)
+    await store.start()
+    render(
+      <DesktopProvider value={{ api, store }}>
+        <App />
+      </DesktopProvider>,
+    )
+    await act(async () => {})
+    // The picker, mounted closed, has already asked once.
+    expect(listModels).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "Kimi K2.6" }))
+    await act(async () => {})
+    expect(listModels).toHaveBeenCalledTimes(2)
+    const list = screen
+      .getByRole("dialog", { name: "Select a model" })
+      .querySelector(".modelPicker-list") as HTMLElement
+    // The open's load answers first; the mount's, older, answers last and is set aside.
+    await act(async () => answers[1](CATALOG))
+    await act(async () => answers[0](CATALOG.slice(0, 2)))
+    expect(within(list).getByText("Kimi K2.5")).toBeTruthy()
+  })
+})
+
 describe("model card", () => {
   it("pushes a local model's card over the list and selects from it", async () => {
     const { api, dialog, list } = await openPicker()
