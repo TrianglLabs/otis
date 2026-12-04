@@ -124,9 +124,10 @@ export class WebClient {
           { query: queries.join("; "), objective },
           options.signal,
         )
-        // One block per page, apart by a `---` line between blank ones (a rule inside a page's text
-        // has none), each with Title, URL, and Published lines and its content after a Highlights
-        // line, or a Text line when Exa returns the page's text. A block without a URL is left out.
+        // One block per page, apart by a `---` line between blank ones as Exa writes them, so a rule
+        // a page's text runs into a line does not split it; each with Title, URL, and Published
+        // lines and its content after a Highlights line, or a Text line when Exa returns the page's
+        // text. A block without a URL is left out.
         const results = text.split(/\n\n---\n\n/).flatMap((block): WebSearchResult[] => {
           const field = (name: string) => {
             const value = block.match(new RegExp(`^${name}:[ \\t]*(.*)$`, "m"))?.[1]?.trim()
