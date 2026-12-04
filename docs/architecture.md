@@ -15,7 +15,7 @@ User terminal or server process
       -> Fireworks AI, Together AI, Baseten, Prime Intellect, River AI, or OpenRouter with the user's key for that provider
       -> llama-server on 127.0.0.1
       -> NVIDIA PAIR proxy on loopback -> one eligible Ollama or LM Studio engine
-      -> Parallel Search MCP
+      -> Exa MCP, or Parallel Search MCP when Exa fails
 ```
 
 There is no Otis control plane. Users do not create an Otis account, and the runtime has no dependency on an Otis
@@ -77,7 +77,8 @@ src/cli
   store's dir name, and `instructions.md` beside its sessions holds instructions `Workspace.context`
   reads into the system prompt after the folder's own instruction files.
 - `src/tools` owns structured tool contracts, local execution, and the provider-neutral web-tool adapter.
-- `src/web` owns Parallel request serialization, response validation, and error handling.
+- `src/web` owns Exa and Parallel request serialization, response validation, the fallback between them, and error
+  handling.
 
 Keep network transport, persistence, and tool execution outside the UI layer. Keep provider response shapes inside
 `src/inference` and `src/web` so the rest of the runtime uses smaller internal models.
@@ -145,8 +146,8 @@ delivered to the rerun. A turn that already changed something ends with the erro
 its work. Once a provider answers, each moved session returns to the hosted model it
 left, unless the user picked another meanwhile. Each move adds a notice entry to that session's transcript (never
 model history; a session with nothing in it yet moves silently and stays empty), and the status carries `offline` with the model the focused session returns to, which the desktop
-model chip and the terminal status line show. The same checks ask Parallel's endpoint (a keyless `HEAD`, and at once when a web
-request cannot connect): while it does not answer, for hosted and local sessions alike, turns start without
+model chip and the terminal status line show. The same checks ask Exa's and Parallel's endpoints (a keyless `HEAD` to each, and at once when a
+web request cannot connect): while neither answers, for hosted and local sessions alike, turns start without
 `web_search` and `web_read`, which could only fail; the first turn after it answers has them again. The picker fetches no hosted catalog
 offline: each keyed provider's last catalog listed by this process shows greyed out as not available offline, with
 the model the focused session returns to among them.
@@ -302,7 +303,7 @@ and labels it `loaded`.
 
 Selecting a runnable local model downloads its Otis-pinned llama.cpp runtime (Metal on macOS, CUDA on compatible Linux
 and Windows NVIDIA systems, Vulkan on other Linux and Windows GPU systems, otherwise CPU) and the selected GGUF into the
-platform local-data directory. Normal models use upstream llama.cpp `b12931`, except that CUDA 13.4
+platform local-data directory. Normal models use upstream llama.cpp `b12977`, except that CUDA 13.4
 machines keep `b11438`, upstream's last 13.4 build. macOS and Linux on arm64 and x64 and Windows on x64 and arm64 are supported; other targets
 are disabled before selection. Windows bundles are the official zip archives (`llama-server.exe` with its DLLs),
 read in-process rather than through Windows' tar, whose arguments pass through the system code page and so cannot name a
@@ -354,7 +355,8 @@ longer offers (Bonsai 2 27B) are deleted once at startup, since nothing else wou
 
 Recommendations use curated preference orders with fit-based fallback, not fixed RAM tiers. Each candidate resolves
 its backend-compatible packing and must pass the same fit used by the picker. The full footprint is the selected GGUF
-weights plus the model-specific KV cache at the estimated context (sliding-window layers hold their window plus one
+weights, less any tensor llama.cpp's default `--lazy-mode auto` leaves on disk (Qwen4's 11.5 GB n-gram table), plus
+the model-specific KV cache at the estimated context (sliding-window layers hold their window plus one
 micro-batch, padded to 256 cells) and the runtime buffers above. With a known GPU
 budget (VRAM, or a unified-memory working set, after 1 GiB per GPU, not once for combined memory), the GPU order
 stars a model whose footprint fits that budget at 64K or more; the estimated context grows within it. If only GPU plus
@@ -460,15 +462,20 @@ Selecting PAIR stops only an Otis-managed `llama-server`, if one is active. Sele
 the original Otis process again. Every verified PAIR endpoint remains available in the shared picker when the active
 provider changes; the persisted selected engine resolves its endpoint from the engine-keyed endpoint map.
 
-## Parallel boundary
+## Web boundary
 
-Web search and page reading call Parallel's MCP directly from the local runtime. Otis does not send a Parallel
-API key. Requests POST JSON-RPC `tools/call` to `https://mcp.parallel.ai/mcp`.
+Web search and page reading call Exa's MCP directly from the local runtime, and Parallel's Search MCP when Exa
+fails. Both run on their keyless free tiers: Otis sends neither service a key. Requests POST JSON-RPC
+`tools/call` to `https://mcp.exa.ai/mcp`, or `https://mcp.parallel.ai/mcp`.
 
-Otis keeps its own `web_search` and `web_read` tools. The Parallel adapter maps those to MCP `web_search` and
-`web_fetch`, unwraps the MCP text payload, and validates the inner result. Page reads do not request full page
-content. `session_id` is omitted on a conversation's first web call and reused from Parallel's response across
-the session. `client_model` is the selected inference model.
+Otis keeps its own `web_search` and `web_read` tools. Exa gets `web_search_exa` with the search queries joined into
+one `query` and the objective, or `web_fetch_exa` for up to 25,000 characters of the page; its plain-text answer is
+parsed into the same results Parallel's give. Exa receives no model name or session. When Exa fails, the same
+request goes to Parallel's `web_search` or `web_fetch`. A refusal for Exa's rate limit (HTTP 429, or an error that
+names a rate limit) rests Exa for ten minutes, so Parallel serves without each request first being refused; if
+Parallel fails too, the tool error names both failures. For Parallel, `session_id` is omitted on a conversation's
+first web call and reused from Parallel's response across the session, and an Exa answer leaves it as it was.
+`client_model` is the selected inference model.
 
 Hosted provider keys are not written to sessions, transcripts, tool results, or usage events. Environment values override
 saved values without being copied into `config.json`. Keys entered through setup are written atomically to the
@@ -483,7 +490,7 @@ normalizes each call to a tool and resource, merges private user policy with res
 CLI rules, and resolves matching rules deny-first. An `ask` result is sent to the shared approval queue, which the terminal UI
 and the desktop show, or denied in non-interactive execution. Current tools cover skill loading, web search, web reading, file reading, file search, file
 creation, exact text edits, native document edits, shell commands, and subagent delegation. Web tools call
-Parallel directly; local file and shell tools never pass through a remote Otis service.
+Exa and Parallel directly; local file and shell tools never pass through a remote Otis service.
 
 The `agent` tool runs a nested, read-only agent loop inside the same process. The child shares the parent's inference
 client, workspace, permission policy, approval handler, usage sink, and abort signal, but starts from a fresh history

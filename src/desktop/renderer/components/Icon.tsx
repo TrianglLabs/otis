@@ -98,14 +98,16 @@ const VENDOR_MARKS = Object.fromEntries([
     }),
   ).map(([path, svg]) => [
     path.slice(path.lastIndexOf("/") + 1, path.lastIndexOf(".")),
+    // One markup object per logo: React re-applies dangerouslySetInnerHTML whenever it is handed
+    // a new object, which would rebuild every logo in a list on each render.
     svg.includes("currentColor")
-      ? { inline: svg.replace(/<title>[^<]*<\/title>/, "") }
+      ? { inline: { __html: svg.replace(/<title>[^<]*<\/title>/, "") } }
       : { src: `data:image/svg+xml,${encodeURIComponent(svg)}` },
   ]),
   ...Object.entries(
     import.meta.glob<string>("../assets/vendors/*.{png,webp}", { import: "default", eager: true }),
   ).map(([path, src]) => [path.slice(path.lastIndexOf("/") + 1, path.lastIndexOf(".")), { src }]),
-]) as Partial<Record<VendorId, { inline: string } | { src: string }>>
+]) as Partial<Record<VendorId, { inline: { __html: string } } | { src: string }>>
 
 /**
  * A model's vendor logo in the vendor's own colors, sized like an icon; a vendor with no logo,
@@ -136,7 +138,7 @@ export function VendorMark({
       className={name}
       aria-hidden
       // A logo bundled with the app, never user or network content.
-      dangerouslySetInnerHTML={{ __html: mark.inline }}
+      dangerouslySetInnerHTML={mark.inline}
     />
   )
 }

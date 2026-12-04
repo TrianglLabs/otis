@@ -1,5 +1,6 @@
-type ParallelClientConfig = {
-  url?: string
+type WebClientConfig = {
+  exaUrl?: string
+  parallelUrl?: string
   fetch?: typeof fetch
   /** A request could not reach the server at all, as when the network is gone. */
   onUnreachable?: () => void
@@ -21,8 +22,8 @@ type WebSearchResult = {
 }
 
 type WebSearchResponse = {
-  searchId: string
-  sessionId: string
+  /** Parallel's session for the conversation, when Parallel answered. */
+  sessionId?: string
   results: WebSearchResult[]
   warnings: string[]
 }
@@ -50,53 +51,63 @@ type WebReadError = {
 }
 
 type WebReadResponse = {
-  extractId: string
-  sessionId: string
+  /** Parallel's session for the conversation, when Parallel answered. */
+  sessionId?: string
   results: WebReadResult[]
   errors: WebReadError[]
   warnings: string[]
 }
 
-const DEFAULT_MCP_URL = "https://mcp.parallel.ai/mcp"
+const DEFAULT_EXA_MCP_URL = "https://mcp.exa.ai/mcp"
+const DEFAULT_PARALLEL_MCP_URL = "https://mcp.parallel.ai/mcp"
 const MAX_SEARCH_QUERIES = 3
 const MAX_CLIENT_MODEL_CHARS = 100
 const MAX_SESSION_ID_CHARS = 1_000
 const MAX_ERROR_CHARS = 2_000
+/** About what Parallel returns for a page, which Exa would otherwise cut at 3,000. */
+const EXA_READ_CHARS = 25_000
+/** How long Exa's free tier rests after refusing for its rate limit, while Parallel serves. */
+const RATE_LIMIT_REST_MS = 10 * 60_000
 /** Long enough for a slow link to answer, short enough that a dead one is noticed in time. */
 const REACHABILITY_TIMEOUT_MS = 5000
 
-export class ParallelClient {
-  readonly #url: string
+/**
+ * The web tools' two keyless services: Exa's MCP, and Parallel's Search MCP in its place when
+ * Exa fails, as when its free tier refuses for its rate limit or it cannot be reached.
+ */
+export class WebClient {
+  readonly #exaUrl: string
+  readonly #parallelUrl: string
   readonly #fetch: typeof fetch
   readonly #onUnreachable: (() => void) | undefined
+  /** Until when Parallel serves without Exa being asked, after Exa refused. */
+  #exaRestsUntil = 0
 
-  constructor(config: ParallelClientConfig = {}) {
-    const url = parseURL(config.url ?? DEFAULT_MCP_URL, "Parallel MCP URL")
-    const localHTTP =
-      url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1")
-    if (url.protocol !== "https:" && !localHTTP) throw new Error("Parallel MCP URL must use HTTPS.")
-    url.search = ""
-    url.hash = ""
-    this.#url = url.toString()
+  constructor(config: WebClientConfig = {}) {
+    this.#exaUrl = mcpURL(config.exaUrl ?? DEFAULT_EXA_MCP_URL, "Exa MCP URL")
+    this.#parallelUrl = mcpURL(config.parallelUrl ?? DEFAULT_PARALLEL_MCP_URL, "Parallel MCP URL")
     this.#fetch = config.fetch ?? fetch
     this.#onUnreachable = config.onUnreachable
   }
 
   /**
-   * Whether the server answers at all. Any HTTP response counts; a failure to connect, or
+   * Whether either service answers at all. Any HTTP response counts; a failure to connect, or
    * silence past the timeout, does not. Nothing is sent but the request line.
    */
   async reachable() {
-    try {
-      const response = await this.#fetch(this.#url, {
-        method: "HEAD",
-        signal: AbortSignal.timeout(REACHABILITY_TIMEOUT_MS),
-      })
-      await response.body?.cancel()
-      return true
-    } catch {
-      return false
+    const answers = async (url: string) => {
+      try {
+        const response = await this.#fetch(url, {
+          method: "HEAD",
+          signal: AbortSignal.timeout(REACHABILITY_TIMEOUT_MS),
+        })
+        await response.body?.cancel()
+        return true
+      } catch {
+        return false
+      }
     }
+    return (await Promise.all([answers(this.#exaUrl), answers(this.#parallelUrl)])).some(Boolean)
   }
 
   async search(options: WebSearchOptions): Promise<WebSearchResponse> {
@@ -104,80 +115,154 @@ export class ParallelClient {
     const queries = options.searchQueries.map((query) => required(query, "Web search query"))
     if (queries.length === 0 || queries.length > MAX_SEARCH_QUERIES)
       throw new Error(`Web search requires between 1 and ${MAX_SEARCH_QUERIES} queries.`)
-    const value = await this.#call(
-      "web_search",
-      { objective, search_queries: queries, ...requestContext(options) },
-      options.signal,
-    )
-    if (!isRecord(value) || !Array.isArray(value.results))
-      throw new Error("Parallel search response was invalid.")
-    return {
-      searchId: requiredResponseString(value.search_id, "search_id"),
-      sessionId: requiredResponseString(value.session_id, "session_id"),
-      results: value.results.map((result): WebSearchResult => {
-        if (!isRecord(result))
-          throw new Error("Parallel search response contained an invalid result.")
-        const title = cleanUnknown(result.title)
-        const publishDate = cleanUnknown(result.publish_date)
+    return this.#withFallback<WebSearchResponse>(
+      async () => {
+        // Exa reads one query; the few related ones join into it.
+        const text = await this.#call(
+          this.#exaUrl,
+          "web_search_exa",
+          { query: queries.join("; "), objective },
+          options.signal,
+        )
+        return { results: exaSearchResults(text), warnings: [] }
+      },
+      async () => {
+        const value = await this.#parallel(
+          "web_search",
+          { objective, search_queries: queries, ...requestContext(options) },
+          options.signal,
+        )
+        if (!isRecord(value) || !Array.isArray(value.results))
+          throw new Error("Parallel search response was invalid.")
         return {
-          url: validPublicURL(requiredResponseString(result.url, "result URL")),
-          ...(title ? { title } : {}),
-          ...(publishDate ? { publishDate } : {}),
-          excerpts: optionalStringArray(result.excerpts),
+          sessionId: requiredResponseString(value.session_id, "session_id"),
+          results: value.results.map((result): WebSearchResult => {
+            if (!isRecord(result))
+              throw new Error("Parallel search response contained an invalid result.")
+            const title = cleanUnknown(result.title)
+            const publishDate = cleanUnknown(result.publish_date)
+            return {
+              url: validPublicURL(requiredResponseString(result.url, "result URL")),
+              ...(title ? { title } : {}),
+              ...(publishDate ? { publishDate } : {}),
+              excerpts: optionalStringArray(result.excerpts),
+            }
+          }),
+          warnings: parseWarnings(value.warnings),
         }
-      }),
-      warnings: parseWarnings(value.warnings),
-    }
-  }
-
-  async read(options: WebReadOptions): Promise<WebReadResponse> {
-    const objective = options.objective?.trim()
-    const value = await this.#call(
-      "web_fetch",
-      {
-        urls: [validPublicURL(options.url)],
-        ...(objective ? { objective } : {}),
-        ...requestContext(options),
       },
       options.signal,
     )
-    if (!isRecord(value) || !Array.isArray(value.results))
-      throw new Error("Parallel extract response was invalid.")
-    return {
-      extractId: requiredResponseString(value.extract_id, "extract_id"),
-      sessionId: requiredResponseString(value.session_id, "session_id"),
-      results: value.results.map((result): WebReadResult => {
-        if (!isRecord(result))
-          throw new Error("Parallel extract response contained an invalid result.")
-        const title = cleanUnknown(result.title)
-        const fullContent = cleanUnknown(result.full_content)
+  }
+
+  async read(options: WebReadOptions): Promise<WebReadResponse> {
+    const url = validPublicURL(options.url)
+    const objective = options.objective?.trim()
+    return this.#withFallback<WebReadResponse>(
+      async () => {
+        const text = await this.#call(
+          this.#exaUrl,
+          "web_fetch_exa",
+          { urls: [url], maxCharacters: EXA_READ_CHARS },
+          options.signal,
+        )
+        // Exa answers a page as "# Title", a "URL:" line, then its markdown.
+        const [, title, page, content] = text.match(/^#\s*(.*)\nURL:\s*(\S+)\s*\n([\s\S]*)$/) ?? []
+        if (!page || !content?.trim())
+          return {
+            results: [],
+            errors: [{ url, type: "fetch_failed", content: text }],
+            warnings: [],
+          }
         return {
-          url: validPublicURL(requiredResponseString(result.url, "result URL")),
-          ...(title ? { title } : {}),
-          excerpts: optionalStringArray(result.excerpts),
-          ...(fullContent ? { fullContent } : {}),
+          results: [
+            {
+              url: validPublicURL(page),
+              ...(title?.trim() ? { title: title.trim() } : {}),
+              excerpts: [],
+              fullContent: content.trim(),
+            },
+          ],
+          errors: [],
+          warnings: [],
         }
-      }),
-      errors: (Array.isArray(value.errors) ? value.errors : []).map((error): WebReadError => {
-        if (!isRecord(error))
-          throw new Error("Parallel extract response contained an invalid error.")
-        const status = error.http_status_code
-        const content = cleanUnknown(error.content)
+      },
+      async () => {
+        const value = await this.#parallel(
+          "web_fetch",
+          { urls: [url], ...(objective ? { objective } : {}), ...requestContext(options) },
+          options.signal,
+        )
+        if (!isRecord(value) || !Array.isArray(value.results))
+          throw new Error("Parallel extract response was invalid.")
         return {
-          url: requiredResponseString(error.url, "error URL"),
-          type: requiredResponseString(error.error_type, "error type"),
-          ...(typeof status === "number" && Number.isInteger(status) && status > 0
-            ? { status }
-            : {}),
-          ...(content ? { content } : {}),
+          sessionId: requiredResponseString(value.session_id, "session_id"),
+          results: value.results.map((result): WebReadResult => {
+            if (!isRecord(result))
+              throw new Error("Parallel extract response contained an invalid result.")
+            const title = cleanUnknown(result.title)
+            const fullContent = cleanUnknown(result.full_content)
+            return {
+              url: validPublicURL(requiredResponseString(result.url, "result URL")),
+              ...(title ? { title } : {}),
+              excerpts: optionalStringArray(result.excerpts),
+              ...(fullContent ? { fullContent } : {}),
+            }
+          }),
+          errors: (Array.isArray(value.errors) ? value.errors : []).map((error): WebReadError => {
+            if (!isRecord(error))
+              throw new Error("Parallel extract response contained an invalid error.")
+            const status = error.http_status_code
+            const content = cleanUnknown(error.content)
+            return {
+              url: requiredResponseString(error.url, "error URL"),
+              type: requiredResponseString(error.error_type, "error type"),
+              ...(typeof status === "number" && Number.isInteger(status) && status > 0
+                ? { status }
+                : {}),
+              ...(content ? { content } : {}),
+            }
+          }),
+          warnings: parseWarnings(value.warnings),
         }
-      }),
-      warnings: parseWarnings(value.warnings),
+      },
+      options.signal,
+    )
+  }
+
+  /**
+   * Exa's answer, or Parallel's when Exa fails. A refusal for Exa's rate limit rests it for a
+   * while, so Parallel serves without each request first being refused.
+   */
+  async #withFallback<T>(
+    exa: () => Promise<T>,
+    parallel: () => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    if (Date.now() < this.#exaRestsUntil) return parallel()
+    try {
+      return await exa()
+    } catch (error) {
+      if (signal?.aborted) throw error
+      if (error instanceof RateLimitError) this.#exaRestsUntil = Date.now() + RATE_LIMIT_REST_MS
+      try {
+        return await parallel()
+      } catch (fallback) {
+        throw new Error(
+          `${(error as Error).message}\nParallel, tried in its place, failed too: ${(fallback as Error).message}`,
+        )
+      }
     }
   }
 
-  async #call(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
-    const response = await this.#fetch(this.#url, {
+  async #parallel(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
+    return parseJson(await this.#call(this.#parallelUrl, name, args, signal), "Parallel MCP result")
+  }
+
+  /** One JSON-RPC tool call; returns the result's first text content. */
+  async #call(url: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) {
+    const service = url === this.#exaUrl ? "Exa" : "Parallel"
+    const response = await this.#fetch(url, {
       method: "POST",
       headers: {
         accept: "application/json, text/event-stream",
@@ -198,7 +283,9 @@ export class ParallelClient {
     const body = await response.text().catch(() => "")
     if (!response.ok) {
       const detail = (body || response.statusText).slice(0, MAX_ERROR_CHARS)
-      throw new Error(`Parallel request failed with HTTP ${response.status}: ${detail}`)
+      throw refusal(`${service} request failed with HTTP ${response.status}: ${detail}`, {
+        limited: response.status === 429,
+      })
     }
     // The envelope is either a plain JSON object or the first JSON data line of an SSE stream.
     const json = body.trim().startsWith("{")
@@ -207,21 +294,67 @@ export class ParallelClient {
           .split(/\r?\n/)
           .map((line) => (line.startsWith("data:") ? line.slice(5).trim() : ""))
           .find((data) => data.startsWith("{"))
-    const envelope = parseJson(json ?? "", "Parallel MCP response")
-    if (!isRecord(envelope)) throw new Error("Parallel MCP response was not valid JSON.")
+    const envelope = parseJson(json ?? "", `${service} MCP response`)
+    if (!isRecord(envelope)) throw new Error(`${service} MCP response was not valid JSON.`)
     if (isRecord(envelope.error))
-      throw new Error(cleanUnknown(envelope.error.message) ?? "Parallel MCP request failed.")
+      throw refusal(cleanUnknown(envelope.error.message) ?? `${service} MCP request failed.`)
     const result = envelope.result
-    if (!isRecord(result)) throw new Error("Parallel MCP response was missing a result.")
+    if (!isRecord(result)) throw new Error(`${service} MCP response was missing a result.`)
     const text = Array.isArray(result.content)
       ? result.content
           .map((item) => (isRecord(item) ? cleanUnknown(item.text) : undefined))
           .find(Boolean)
       : undefined
-    if (result.isError === true) throw new Error(text ?? "Parallel MCP tool returned an error.")
-    if (!text) throw new Error("Parallel MCP response was missing text content.")
-    return parseJson(text, "Parallel MCP result")
+    if (result.isError === true) throw refusal(text ?? `${service} MCP tool returned an error.`)
+    if (!text) throw new Error(`${service} MCP response was missing text content.`)
+    return text
   }
+}
+
+/** A refusal for a free tier's rate limit, which rests Exa. */
+class RateLimitError extends Error {}
+
+/** A failure the server reported: HTTP 429, or a message that names a rate limit, is a refusal. */
+function refusal(message: string, options: { limited?: boolean } = {}) {
+  return options.limited || /rate[ -]?limit/i.test(message)
+    ? new RateLimitError(message)
+    : new Error(message)
+}
+
+/**
+ * Exa's search answer: one block per page, apart by `---` lines, each with Title, URL, and
+ * Published lines and its highlights after a Highlights line. A block without a URL is left out.
+ */
+function exaSearchResults(text: string): WebSearchResult[] {
+  return text.split(/\n-{3,}\n/).flatMap((block) => {
+    const field = (name: string) => {
+      const value = block.match(new RegExp(`^${name}:[ \\t]*(.*)$`, "m"))?.[1]?.trim()
+      return value && value !== "N/A" ? value : undefined
+    }
+    const url = field("URL")
+    if (!url) return []
+    const title = field("Title")
+    const publishDate = field("Published")
+    const highlights = block.split(/^Highlights:[ \t]*$/m)[1]?.trim()
+    return [
+      {
+        url: validPublicURL(url),
+        ...(title ? { title } : {}),
+        ...(publishDate ? { publishDate } : {}),
+        excerpts: highlights ? [highlights] : [],
+      },
+    ]
+  })
+}
+
+function mcpURL(value: string, label: string) {
+  const url = parseURL(value, label)
+  const localHTTP =
+    url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1")
+  if (url.protocol !== "https:" && !localHTTP) throw new Error(`${label} must use HTTPS.`)
+  url.search = ""
+  url.hash = ""
+  return url.toString()
 }
 
 function requestContext(options: { clientModel?: string; sessionId?: string }) {

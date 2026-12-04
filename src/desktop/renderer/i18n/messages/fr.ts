@@ -162,7 +162,7 @@ export const fr: Messages = {
   "models.cardThinkingOn": "Oui",
   "models.cardThinkingOff": "Non",
   "models.cardHostedSource": "D’après la liste de modèles de {{provider}}.",
-  "models.paretoFront": "Meilleure valeur",
+  "models.paretoFront": "Le meilleur à ce prix",
   "models.factIntelligenceTerm": "Intelligence",
   "models.factIntelligenceHint": "Intelligence Index d’Artificial Analysis",
   "models.factGpqaTerm": "GPQA",

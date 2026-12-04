@@ -81,15 +81,18 @@ expand on request in the desktop app.
   terms. OpenRouter forwards each request to a backend provider; Otis lists only models with a zero-data-retention
   endpoint and asks OpenRouter to route every request to one (`provider: { zdr: true }`), and sends no attribution
   headers. Check each provider's data policy before sending sensitive content.
-- While the terminal or desktop app runs, Otis checks whether the hosted providers its sessions use, and Parallel's
-  Search MCP endpoint, can be reached: when the machine's network addresses change, when a request cannot get through,
-  and every 30 seconds while one cannot. Each check is a `HEAD` request to the provider's public model-list URL or to
-  Parallel's endpoint, with no key and no conversation content. While Parallel cannot be reached, models are not
-  offered the web tools. While no provider answers, sessions move to a model on this machine until the network returns, unless
+- While the terminal or desktop app runs, Otis checks whether the hosted providers its sessions use, and Exa's and
+  Parallel's MCP endpoints, can be reached: when the machine's network addresses change, when a request cannot get
+  through, and every 30 seconds while one cannot. Each check is a `HEAD` request to the provider's public model-list
+  URL or to the web service's endpoint, with no key and no conversation content. While neither Exa nor Parallel can be
+  reached, models are not offered the web tools. While no provider answers, sessions move to a model on this machine until the network returns, unless
   Local model when offline is switched off. With it on, Otis also downloads, while online, the pinned llama.cpp
   runtime that model needs from the llama.cpp GitHub releases, verified like every runtime download.
 - NVIDIA PAIR traffic goes to a loopback proxy. PAIR owns communication and routing within the user's cluster.
-- Web search and page reading go directly to Parallel's Search MCP from the local runtime.
+- Web search and page reading go directly to Exa's MCP from the local runtime, on its keyless free tier: the
+  objective, the search queries, or the page address, and no model name or session. When Exa fails, the same request
+  goes to Parallel's Search MCP, also keyless, with the selected model's name and Parallel's own session id for the
+  conversation. Check each service's data policy before searching for something sensitive.
 - Managed llama.cpp inference stays on `127.0.0.1`.
 - `otis serve` listens on `127.0.0.1` unless `--host` names an interface. A paired desktop app sends it the
   conversation, attachments, Canvas requests and the settings the window shows, and receives sessions, Canvas content

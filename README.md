@@ -176,7 +176,7 @@ Desktop app / terminal UI / headless CLI
       ├─ NVIDIA PAIR ── routing across your local AI cluster
       ├─ oMLX · any OpenAI-compatible server ── user-managed inference on loopback
       ├─ Fireworks AI · Together AI · Baseten · Prime Intellect · River AI · OpenRouter ── hosted inference and model discovery
-      └─ Parallel Search MCP ── web search and page reading
+      └─ Exa MCP · Parallel Search MCP ── keyless web search and page reading
 ```
 
 ## Routines
@@ -314,7 +314,7 @@ to keep everything under one location. A desktop app paired with `otis serve` wo
 crosses the wire is the conversation, Canvas content and settings the window shows, never a provider key. Provider keys are never written to sessions, transcripts, tool results, or
 usage records. Managed inference stays on loopback, hosted prompts go directly to the provider you selected (Fireworks
 documents Zero Data Retention for open-model inference by default; check the others' data policies), web requests go
-directly to Parallel, and PAIR owns traffic within your cluster.
+directly to Exa, or to Parallel when Exa fails, and PAIR owns traffic within your cluster.
 
 Otis keeps a small memory: facts the agent or you save with `remember` land in Otis' data folder, in a `memory/`
 folder beside the working folder's sessions or in one for everything that holds everywhere; nothing is written into

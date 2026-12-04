@@ -188,7 +188,8 @@ async function executeWebTool(
   }
   if (call.name === "web_search") {
     const response = await context.webClient.search({ ...call.input, ...request })
-    if (context.webSession) context.webSession.id = response.sessionId
+    // Only Parallel keeps a session; an Exa answer leaves it as it was.
+    if (context.webSession && response.sessionId) context.webSession.id = response.sessionId
     const sections = response.results.map((result, index) =>
       [
         `${index + 1}. ${result.title ?? result.url}`,
@@ -202,7 +203,7 @@ async function executeWebTool(
     return { title: call.input.objective, output: withWarnings(sections, response.warnings) }
   }
   const response = await context.webClient.read({ ...call.input, ...request })
-  if (context.webSession) context.webSession.id = response.sessionId
+  if (context.webSession && response.sessionId) context.webSession.id = response.sessionId
   const sections = response.results.map((result) =>
     [
       `# ${result.title ?? result.url}`,
@@ -230,8 +231,8 @@ function withWarnings(sections: string[], warnings: string[]) {
  * The tool catalog a top-level turn exposes for the selected model's provider. Delegation issues
  * several long model runs at once. Otis' managed llama-server serves a single slot, so only hosted
  * models, NVIDIA PAIR clusters, and oMLX's batched server offer the agent tool and its wait.
- * Without `web`, as while Parallel cannot be reached, no model is offered the web tools, which
- * could only fail.
+ * Without `web`, as while neither Exa nor Parallel can be reached, no model is offered the web
+ * tools, which could only fail.
  */
 export function providerTools(provider: ModelProvider, web = true): ToolDefinition[] {
   return TOOL_DEFINITIONS.filter(

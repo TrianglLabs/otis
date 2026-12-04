@@ -160,7 +160,7 @@ export const ptBR: Messages = {
   "models.cardThinkingOn": "Sim",
   "models.cardThinkingOff": "Não",
   "models.cardHostedSource": "Da lista de modelos de {{provider}}.",
-  "models.paretoFront": "Melhor custo-benefício",
+  "models.paretoFront": "O melhor no seu preço",
   "models.factIntelligenceTerm": "Inteligência",
   "models.factIntelligenceHint": "Intelligence Index da Artificial Analysis",
   "models.factGpqaTerm": "GPQA",

@@ -1,73 +1,73 @@
 import type { CudaVersion, HardwareBackend } from "./hardware.js"
 
-const LLAMA_CPP_RELEASE_TAG = "b12931"
+const LLAMA_CPP_RELEASE_TAG = "b12977"
 /** Upstream's last CUDA 13.4 build, for R615 drivers, which CUDA 13.5's R620 branch excludes. */
 const CUDA_13_4_RELEASE_TAG = "b11438"
 
 const LLAMA_CPP_ASSETS: Record<string, LlamaCppAssetMetadata> = {
-  "llama-b12931-bin-macos-arm64.tar.gz": {
-    size: 17_056_774,
-    sha256: "7895967b0e1389f6e7b00c6e1cd4104adee1824a4b7f752e89a8e90656684696",
+  "llama-b12977-bin-macos-arm64.tar.gz": {
+    size: 17_066_377,
+    sha256: "3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9",
   },
-  "llama-b12931-bin-macos-x64.tar.gz": {
-    size: 12_769_237,
-    sha256: "76d70f028c364da649f21c49a67ac9bffae10818635f68f59404e3f4fb27602b",
+  "llama-b12977-bin-macos-x64.tar.gz": {
+    size: 12_780_508,
+    sha256: "3c8fd1a9910907f13bb47481499222bad2ad47d23772347cb1c16663ace83a0f",
   },
-  "llama-b12931-bin-ubuntu-arm64.tar.gz": {
-    size: 19_269_648,
-    sha256: "99b7e443902c326e4da46dd2470982eb8a5e29d1bda5877432482bead0862b7e",
+  "llama-b12977-bin-ubuntu-arm64.tar.gz": {
+    size: 19_314_037,
+    sha256: "529eec8ca95e3efda5bfe0adc5d9b14ea034dfeb43d6916028f75e74aa071b8d",
   },
-  "llama-b12931-bin-ubuntu-vulkan-arm64.tar.gz": {
-    size: 29_204_299,
-    sha256: "ef1069a26b9a8d32a4bfcba467e41f64fa4ddb8576658296498b6f7290c48963",
+  "llama-b12977-bin-ubuntu-vulkan-arm64.tar.gz": {
+    size: 29_302_450,
+    sha256: "de471cf4f19b56cf41e08ea224ab821977a5d04073e493719e1b37fea0148611",
   },
-  "llama-b12931-bin-ubuntu-vulkan-x64.tar.gz": {
-    size: 36_000_078,
-    sha256: "d537f88bfa1118837ca27cd73d5e6e2db3497133425b080376e24352a25e2b08",
+  "llama-b12977-bin-ubuntu-vulkan-x64.tar.gz": {
+    size: 36_505_403,
+    sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a",
   },
-  "llama-b12931-bin-ubuntu-x64.tar.gz": {
-    size: 23_727_716,
-    sha256: "f4c0dab286fa2fa5a9ed515f19d518c05eaf819ff2b06a86844e71b66418a92f",
+  "llama-b12977-bin-ubuntu-x64.tar.gz": {
+    size: 23_770_604,
+    sha256: "59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b",
   },
-  "llama-b12931-bin-ubuntu-cuda-12.8-x64.tar.gz": {
-    size: 229_603_239,
-    sha256: "4567c9258988058e748a36158d93241c247f9ed247e15bedcb441609d73e393e",
+  "llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz": {
+    size: 229_754_183,
+    sha256: "894a5a682bf6dd95782b2f3225da8eb042ec99dc1d934b0d6d8ac1088a2b9ef9",
   },
-  "llama-b12931-bin-ubuntu-cuda-13.5-x64.tar.gz": {
-    size: 233_434_697,
-    sha256: "8c031a52c5ed01cc7c267faf90913f724dd3e7902d909fb9949e127e6768c621",
+  "llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz": {
+    size: 233_670_050,
+    sha256: "2681e4e0c6ce86cd6ff90130b830a8afbeeb8da66ecb31003c22fd9b3e12b043",
   },
-  "llama-b12931-bin-ubuntu-cuda-13.5-arm64.tar.gz": {
-    size: 228_326_376,
-    sha256: "ffe146b07eb3897f030ed4669fc3f0bf8ef8ddb1de4a5f1872ccac109f7ed9ed",
+  "llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz": {
+    size: 228_562_021,
+    sha256: "add44c88a3ba71f6738f7d8532786d1281a93606410e6e1cd53dd219828e0ca1",
   },
-  "llama-b12931-bin-win-cpu-arm64.zip": {
-    size: 13_522_126,
-    sha256: "26449159229ff8e1b3bc2ca1071d3311fba7ba9ed499bbc4cb8697b7dcd9f759",
+  "llama-b12977-bin-win-cpu-arm64.zip": {
+    size: 13_533_655,
+    sha256: "623c2062368a14660c16d837c6b9c71e36981f21ed0bb80e226ac631552f0782",
   },
-  "llama-b12931-bin-win-cpu-x64.zip": {
-    size: 25_569_512,
-    sha256: "721df5b2148d5a9a18df313943395253a9120c9fa94ff31ecf46072d17a1678e",
+  "llama-b12977-bin-win-cpu-x64.zip": {
+    size: 25_598_865,
+    sha256: "1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8",
   },
-  "llama-b12931-bin-win-vulkan-arm64.zip": {
-    size: 25_606_923,
-    sha256: "1a4c2f4eae5d36e8e982c1733dc5507f3149c710a9375354b638438174132438",
+  "llama-b12977-bin-win-vulkan-arm64.zip": {
+    size: 26_096_892,
+    sha256: "11536dfbebeeecb78a628d7d25cc21cc620f685e90d1493b8cbf334078f79563",
   },
-  "llama-b12931-bin-win-vulkan-x64.zip": {
-    size: 38_100_116,
-    sha256: "49e61d5cad2794d40fcb405314adc423fe8e26d16ea29ca0de604fb397d0f727",
+  "llama-b12977-bin-win-vulkan-x64.zip": {
+    size: 38_599_391,
+    sha256: "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f",
   },
-  "llama-b12931-bin-win-cuda-12.4-x64.zip": {
-    size: 375_361_342,
-    sha256: "2425e421d05473f0328fc7d38879748b571bbe522a01480d7641e57576910e1d",
+  "llama-b12977-bin-win-cuda-12.4-x64.zip": {
+    size: 375_547_503,
+    sha256: "0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591",
   },
-  "llama-b12931-bin-win-cuda-13.5-x64.zip": {
-    size: 234_563_818,
-    sha256: "e5946fdf5a4ba3712489d5c5ce65102a44fbfe3106837b26e4ae69a684cc1690",
+  "llama-b12977-bin-win-cuda-13.5-x64.zip": {
+    size: 234_761_095,
+    sha256: "9498ee96fc0f1864422d0d9cc82edb0d5e604e3dc1b4dc80560d356a5d623a6e",
   },
-  "llama-b12931-bin-win-cuda-13.5-arm64.zip": {
-    size: 221_738_809,
-    sha256: "4af08fd21c0241a52e15dbef3124342d5e942ddb07aeb601db8ae3ce6c0b1f7f",
+  "llama-b12977-bin-win-cuda-13.5-arm64.zip": {
+    size: 221_886_813,
+    sha256: "fa95776ed7ee6ddcec7d795f67a41f6d93e021c6e82b1b3d68dfc81d66429444",
   },
   "llama-b11438-bin-ubuntu-cuda-13.4-x64.tar.gz": {
     size: 152_519_019,
@@ -94,26 +94,26 @@ const LLAMA_CPP_ASSETS: Record<string, LlamaCppAssetMetadata> = {
 const CUDA_RUNTIME_ARCHIVES: Record<string, LlamaCppArchive> = {
   "linux-12.8-x64": cudaRuntimeArchive(
     LLAMA_CPP_RELEASE_TAG,
-    "cudart-llama-b12931-bin-ubuntu-cuda-12.8-x64.tar.gz",
+    "cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz",
     {
-      size: 594_378_975,
-      sha256: "51f8df7acbcacb63292a989f7690e37ca75676f6f26245c4e9671e130dfba28a",
+      size: 594_373_580,
+      sha256: "55bdcd57443b431f9397a7256dc9d292ceb9b001e452405be0d72662bc948964",
     },
   ),
   "linux-13.5-x64": cudaRuntimeArchive(
     LLAMA_CPP_RELEASE_TAG,
-    "cudart-llama-b12931-bin-ubuntu-cuda-13.5-x64.tar.gz",
+    "cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz",
     {
-      size: 444_080_244,
-      sha256: "3b76ba16feeca22329c7e056044e6daaba368e8b8255a9c1ba880ee6b8b67c5d",
+      size: 444_080_262,
+      sha256: "3be25df1d65371c4d7bba014ed12b8c4f2fcc557c3df2202b781503b6b876ba2",
     },
   ),
   "linux-13.5-arm64": cudaRuntimeArchive(
     LLAMA_CPP_RELEASE_TAG,
-    "cudart-llama-b12931-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+    "cudart-llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz",
     {
-      size: 559_873_949,
-      sha256: "41a8de3d1a1e2bc04c16bd620e7e4a944a585b147ce505ca9d8014bba9969830",
+      size: 559_873_948,
+      sha256: "30ce779518936d77631f76c507dfe944074b3b1e3018e900c4252377e1378853",
     },
   ),
   "linux-13.4-x64": cudaRuntimeArchive(

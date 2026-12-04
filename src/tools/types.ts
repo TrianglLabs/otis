@@ -4,7 +4,7 @@ import type { AttachmentContentPart } from "../inference/types.js"
 import type { Routine, RoutineInput, RoutineSchedule } from "../local/routines.js"
 import type { MemoryScope } from "../memory/memory.js"
 import type { SkillCatalog } from "../skills/catalog.js"
-import type { ParallelClient } from "../web/client.js"
+import type { WebClient } from "../web/client.js"
 
 export const TOOL_NAMES = [
   "web_search",
@@ -135,7 +135,7 @@ export type ToolContext = {
    */
   authorizedArtifactPath?: string
   signal?: AbortSignal
-  webClient?: ParallelClient
+  webClient?: WebClient
   webClientModel?: string
   webSession?: { id?: string }
   skills?: SkillCatalog

@@ -20,7 +20,7 @@ import type {
   UserChatMessage,
 } from "../../src/inference/types.js"
 import { createPermissionPolicy, type PermissionRequest } from "../../src/permissions/policy.js"
-import type { ParallelClient } from "../../src/web/client.js"
+import type { WebClient } from "../../src/web/client.js"
 import { summaryFixture } from "../support/compaction.js"
 import { useOtisHome } from "./support/otis-home.js"
 
@@ -76,7 +76,7 @@ async function setup(shared?: { serving: Serving; cwd: string }) {
     sessions,
     transcript,
     subagents,
-    webClient: {} as ParallelClient,
+    webClient: {} as WebClient,
     cwd,
     serving: () =>
       serving.client && {
