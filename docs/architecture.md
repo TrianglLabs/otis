@@ -146,8 +146,8 @@ delivered to the rerun. A turn that already changed something ends with the erro
 its work. Once a provider answers, each moved session returns to the hosted model it
 left, unless the user picked another meanwhile. Each move adds a notice entry to that session's transcript (never
 model history; a session with nothing in it yet moves silently and stays empty), and the status carries `offline` with the model the focused session returns to, which the desktop
-model chip and the terminal status line show. The same checks ask Exa's and Parallel's endpoints (a keyless `HEAD` to each, and at once when a
-web request cannot connect): while neither answers, for hosted and local sessions alike, turns start without
+model chip and the terminal status line show. The same checks ask Exa's and Parallel's endpoints (a keyless
+`HEAD` to each, and at once when a web request cannot connect): while neither answers, for hosted and local sessions alike, turns start without
 `web_search` and `web_read`, which could only fail; the first turn after it answers has them again. The picker fetches no hosted catalog
 offline: each keyed provider's last catalog listed by this process shows greyed out as not available offline, with
 the model the focused session returns to among them.
@@ -470,8 +470,9 @@ fails. Both run on their keyless free tiers: Otis sends neither service a key. R
 
 Otis keeps its own `web_search` and `web_read` tools. Exa gets `web_search_exa` with the search queries joined into
 one `query` and the objective, or `web_fetch_exa` for up to 25,000 characters of the page; its plain-text answer is
-parsed into the same results Parallel's give. Exa receives no model name or session. When Exa fails, the same
-request goes to Parallel's `web_search` or `web_fetch`. A refusal for Exa's rate limit (HTTP 429, or an error that
+parsed into the same results Parallel's give, each page from the Title line that begins it, its header lines read
+only from before its content. Exa receives no model name or session. When Exa fails, including when it finds no
+results or cannot read the page, the same request goes to Parallel's `web_search` or `web_fetch`. A refusal for Exa's rate limit (HTTP 429, or an error that
 names a rate limit) rests Exa for ten minutes, so Parallel serves without each request first being refused; if
 Parallel fails too, the tool error names both failures. For Parallel, `session_id` is omitted on a conversation's
 first web call and reused from Parallel's response across the session, and an Exa answer leaves it as it was.

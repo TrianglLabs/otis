@@ -10,6 +10,17 @@ import {
 import { LOCAL_MODEL_CARDS, localModelCard } from "../../src/inference/model-cards.js"
 
 describe("local model catalog", () => {
+  it("takes the bytes left on disk from the packing's own files, never from the model's", () => {
+    const flash = findLocalModel("Qwen/Qwen3.8-Flash-Next")
+    if (!flash?.packings) throw new Error("missing Flash Next packings")
+    const model = {
+      ...flash,
+      lazyBytes: 1_000,
+      packings: [{ ...flash.packings[0], lazyBytes: 250 }, flash.packings[1]] as const,
+    }
+    expect(localModelPackings(model).map((packing) => packing.lazyBytes)).toEqual([250, undefined])
+  })
+
   it("carries a sourced card for every catalog model and for nothing else", () => {
     for (const model of LOCAL_MODELS) {
       const card = localModelCard(model.id)

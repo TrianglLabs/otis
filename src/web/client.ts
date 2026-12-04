@@ -1,6 +1,4 @@
 type WebClientConfig = {
-  exaUrl?: string
-  parallelUrl?: string
   fetch?: typeof fetch
   /** A request could not reach the server at all, as when the network is gone. */
   onUnreachable?: () => void
@@ -58,8 +56,10 @@ type WebReadResponse = {
   warnings: string[]
 }
 
-const DEFAULT_EXA_MCP_URL = "https://mcp.exa.ai/mcp"
-const DEFAULT_PARALLEL_MCP_URL = "https://mcp.parallel.ai/mcp"
+const MCP_URLS = {
+  Exa: "https://mcp.exa.ai/mcp",
+  Parallel: "https://mcp.parallel.ai/mcp",
+} as const
 const MAX_SEARCH_QUERIES = 3
 const MAX_CLIENT_MODEL_CHARS = 100
 const MAX_SESSION_ID_CHARS = 1_000
@@ -76,16 +76,12 @@ const REACHABILITY_TIMEOUT_MS = 5000
  * Exa fails, as when its free tier refuses for its rate limit or it cannot be reached.
  */
 export class WebClient {
-  readonly #exaUrl: string
-  readonly #parallelUrl: string
   readonly #fetch: typeof fetch
   readonly #onUnreachable: (() => void) | undefined
   /** Until when Parallel serves without Exa being asked, after Exa refused. */
   #exaRestsUntil = 0
 
   constructor(config: WebClientConfig = {}) {
-    this.#exaUrl = mcpURL(config.exaUrl ?? DEFAULT_EXA_MCP_URL, "Exa MCP URL")
-    this.#parallelUrl = mcpURL(config.parallelUrl ?? DEFAULT_PARALLEL_MCP_URL, "Parallel MCP URL")
     this.#fetch = config.fetch ?? fetch
     this.#onUnreachable = config.onUnreachable
   }
@@ -107,7 +103,7 @@ export class WebClient {
         return false
       }
     }
-    return (await Promise.all([answers(this.#exaUrl), answers(this.#parallelUrl)])).some(Boolean)
+    return (await Promise.all(Object.values(MCP_URLS).map(answers))).some(Boolean)
   }
 
   async search(options: WebSearchOptions): Promise<WebSearchResponse> {
@@ -119,25 +115,31 @@ export class WebClient {
       async () => {
         // Exa reads one query; the few related ones join into it.
         const text = await this.#call(
-          this.#exaUrl,
+          "Exa",
           "web_search_exa",
           { query: queries.join("; "), objective },
           options.signal,
         )
-        // One block per page, apart by a `---` line between blank ones as Exa writes them, so a rule
-        // a page's text runs into a line does not split it; each with Title, URL, and Published
-        // lines and its content after a Highlights line, or a Text line when Exa returns the page's
-        // text. A block without a URL is left out.
-        const results = text.split(/\n\n---\n\n/).flatMap((block): WebSearchResult[] => {
+        // One block per page, each begun by its Title line after a `---` line between blank ones,
+        // so a rule inside a page's text splits it only if a Title line follows the rule. The
+        // header lines (Title, URL, Published) come before a Highlights line, or a Text line when
+        // Exa returns the page's text, and are read only from there; the content follows. A
+        // block without a URL is left out.
+        const results = text.split(/\n\n---\n\n(?=Title:)/).flatMap((block): WebSearchResult[] => {
+          const label = block.search(/^(?:Highlights|Text):/m)
+          const header = label === -1 ? block : block.slice(0, label)
           const field = (name: string) => {
-            const value = block.match(new RegExp(`^${name}:[ \\t]*(.*)$`, "m"))?.[1]?.trim()
+            const value = header.match(new RegExp(`^${name}:[ \\t]*(.*)$`, "m"))?.[1]?.trim()
             return value && value !== "N/A" ? value : undefined
           }
           const url = field("URL")
           if (!url) return []
           const title = field("Title")
           const publishDate = field("Published")
-          const content = block.match(/^(?:Highlights|Text):[ \t]*\n?([\s\S]*)$/m)?.[1]?.trim()
+          const content = block
+            .slice(header.length)
+            .replace(/^\w+:[ \t]*\n?/, "")
+            .trim()
           return [
             {
               url: validPublicURL(url),
@@ -147,6 +149,8 @@ export class WebClient {
             },
           ]
         })
+        // Nothing to show is Exa's to fail on, so Parallel is asked too.
+        if (results.length === 0) throw new Error("Exa returned no results.")
         return { results, warnings: [] }
       },
       async () => {
@@ -184,19 +188,16 @@ export class WebClient {
     return this.#withFallback<WebReadResponse>(
       async () => {
         const text = await this.#call(
-          this.#exaUrl,
+          "Exa",
           "web_fetch_exa",
           { urls: [url], maxCharacters: EXA_READ_CHARS },
           options.signal,
         )
-        // Exa answers a page as "# Title", a "URL:" line, then its markdown.
+        // Exa answers a page as "# Title", a "URL:" line, then its markdown; anything else is a
+        // page it could not read, which Parallel then tries.
         const [, title, page, content] = text.match(/^#\s*(.*)\nURL:\s*(\S+)\s*\n([\s\S]*)$/) ?? []
         if (!page || !content?.trim())
-          return {
-            results: [],
-            errors: [{ url, type: "fetch_failed", content: text }],
-            warnings: [],
-          }
+          throw new Error(`Exa could not read the page: ${text.slice(0, MAX_ERROR_CHARS)}`)
         return {
           results: [
             {
@@ -278,13 +279,17 @@ export class WebClient {
   }
 
   async #parallel(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
-    return parseJson(await this.#call(this.#parallelUrl, name, args, signal), "Parallel MCP result")
+    return parseJson(await this.#call("Parallel", name, args, signal), "Parallel MCP result")
   }
 
-  /** One JSON-RPC tool call; returns the result's first text content. */
-  async #call(url: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) {
-    const service = url === this.#exaUrl ? "Exa" : "Parallel"
-    const response = await this.#fetch(url, {
+  /** One JSON-RPC tool call to a service; returns the result's first text content. */
+  async #call(
+    service: keyof typeof MCP_URLS,
+    name: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
+    const response = await this.#fetch(MCP_URLS[service], {
       method: "POST",
       headers: {
         accept: "application/json, text/event-stream",
@@ -305,9 +310,8 @@ export class WebClient {
     const body = await response.text().catch(() => "")
     if (!response.ok) {
       const detail = (body || response.statusText).slice(0, MAX_ERROR_CHARS)
-      throw refusal(`${service} request failed with HTTP ${response.status}: ${detail}`, {
-        limited: response.status === 429,
-      })
+      const message = `${service} request failed with HTTP ${response.status}: ${detail}`
+      throw response.status === 429 ? new RateLimitError(message) : reported(message)
     }
     // The envelope is either a plain JSON object or the first JSON data line of an SSE stream.
     const json = body.trim().startsWith("{")
@@ -319,7 +323,7 @@ export class WebClient {
     const envelope = parseJson(json ?? "", `${service} MCP response`)
     if (!isRecord(envelope)) throw new Error(`${service} MCP response was not valid JSON.`)
     if (isRecord(envelope.error))
-      throw refusal(cleanUnknown(envelope.error.message) ?? `${service} MCP request failed.`)
+      throw reported(cleanUnknown(envelope.error.message) ?? `${service} MCP request failed.`)
     const result = envelope.result
     if (!isRecord(result)) throw new Error(`${service} MCP response was missing a result.`)
     const text = Array.isArray(result.content)
@@ -327,30 +331,18 @@ export class WebClient {
           .map((item) => (isRecord(item) ? cleanUnknown(item.text) : undefined))
           .find(Boolean)
       : undefined
-    if (result.isError === true) throw refusal(text ?? `${service} MCP tool returned an error.`)
+    if (result.isError === true) throw reported(text ?? `${service} MCP tool returned an error.`)
     if (!text) throw new Error(`${service} MCP response was missing text content.`)
     return text
   }
 }
 
-/** A refusal for a free tier's rate limit, which rests Exa. */
+/** A free tier's refusal for its rate limit, which rests Exa. */
 class RateLimitError extends Error {}
 
-/** A failure the server reported: HTTP 429, or a message that names a rate limit, is a refusal. */
-function refusal(message: string, options: { limited?: boolean } = {}) {
-  return options.limited || /rate[ -]?limit/i.test(message)
-    ? new RateLimitError(message)
-    : new Error(message)
-}
-
-function mcpURL(value: string, label: string) {
-  const url = parseURL(value, label)
-  const localHTTP =
-    url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1")
-  if (url.protocol !== "https:" && !localHTTP) throw new Error(`${label} must use HTTPS.`)
-  url.search = ""
-  url.hash = ""
-  return url.toString()
+/** An error a server reported in its answer: a rate-limit refusal when the message names one. */
+function reported(message: string) {
+  return /rate[ -]?limit/i.test(message) ? new RateLimitError(message) : new Error(message)
 }
 
 function requestContext(options: { clientModel?: string; sessionId?: string }) {
@@ -363,19 +355,11 @@ function requestContext(options: { clientModel?: string; sessionId?: string }) {
 }
 
 function validPublicURL(value: string) {
-  const url = parseURL(value, "Web URL")
+  const url = URL.parse(required(value, "Web URL"))
+  if (!url) throw new Error("Web URL is invalid.")
   if (url.protocol !== "https:" && url.protocol !== "http:")
     throw new Error("Web URL must use HTTP or HTTPS.")
   return url.toString()
-}
-
-function parseURL(value: string, label: string) {
-  const trimmed = required(value, label)
-  try {
-    return new URL(trimmed)
-  } catch {
-    throw new Error(`${label} is invalid.`)
-  }
 }
 
 function required(value: string, label: string) {

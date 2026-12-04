@@ -14,8 +14,9 @@ database, or cloud synchronization dependency. Hosted inference goes directly to
 Together AI, Baseten, Prime Intellect, River AI, or OpenRouter) with a user-owned API key for that provider.
 Local inference runs Otis-managed `llama-server` or connects to a user-managed oMLX server or NVIDIA PAIR proxy on loopback;
 PAIR owns its cluster and routes requests across the user's local network. Web search and extraction go directly to
-Exa's MCP, and to Parallel's Search MCP when Exa fails, both on their keyless free tiers. `otis serve` runs the desktop runtime as a daemon on the user's own machine; a desktop app pairs
-with it over a private network using a local token. There is no relay, account, or Otis-operated endpoint in between.
+Exa's MCP, and to Parallel's Search MCP when Exa fails, both on their keyless free tiers. `otis serve` runs the
+desktop runtime as a daemon on the user's own machine; a desktop app pairs with it over a private network using a
+local token. There is no relay, account, or Otis-operated endpoint in between.
 
 ## Current technical decisions
 

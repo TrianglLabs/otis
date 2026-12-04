@@ -24,8 +24,9 @@ describe("WebClient", () => {
 
   it("searches Exa first, keyless, with the queries joined and nothing of Parallel's, and reads its highlights or text", async () => {
     const fetchMock = routed({
-      // Exa parts pages with a `---` line between blank ones; a rule inside a page's highlights
-      // has none, so it stays in that page's excerpt.
+      // Exa begins each page with a Title line after a `---` line between blank ones. A rule
+      // inside a page's text, with blank lines or without, stays in its excerpt, and URL or
+      // Title lines there neither start a result nor stand in for the page's own.
       exa: () =>
         exaResponse(
           [
@@ -38,6 +39,11 @@ describe("WebClient", () => {
               "b12977 adds Qwen4.",
               "---",
               "Models: Qwen4-35B-A3B.",
+              "",
+              "---",
+              "",
+              "URL: https://example.com/quoted",
+              "Title: Quoted in the page",
             ],
             ["Title: Without an address", "Highlights:", "Left out."],
             [
@@ -66,7 +72,10 @@ describe("WebClient", () => {
         {
           url: "https://github.com/ggml-org/llama.cpp/releases/",
           title: "Releases · ggml-org/llama.cpp",
-          excerpts: ["b12977 adds Qwen4.\n---\nModels: Qwen4-35B-A3B."],
+          excerpts: [
+            "b12977 adds Qwen4.\n---\nModels: Qwen4-35B-A3B.\n\n---\n\n" +
+              "URL: https://example.com/quoted\nTitle: Quoted in the page",
+          ],
         },
         {
           url: "https://huggingface.co/blog/qwen4",
@@ -98,10 +107,31 @@ describe("WebClient", () => {
     expect(fetchMock).toHaveBeenCalledOnce()
   })
 
-  it("reads a page through Exa, and reports one it could not read", async () => {
+  it("asks Parallel when Exa finds nothing", async () => {
+    const fetchMock = routed({
+      exa: () => exaResponse("No results found."),
+      parallel: () => mcpResponse({ session_id: "parallel_session", results: [] }),
+    })
+    const client = new WebClient({ fetch: fetchMock as typeof fetch })
+    await expect(client.search({ objective: "news", searchQueries: ["news"] })).resolves.toEqual({
+      sessionId: "parallel_session",
+      results: [],
+      warnings: [],
+    })
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([EXA, PARALLEL])
+  })
+
+  it("reads a page through Exa, and through Parallel when Exa cannot read it", async () => {
     const url = "https://github.com/ggml-org/llama.cpp/releases/tag/b12977"
     let page = `# b12977\nURL: ${url}\n\n- Tag: b12977\n- Published: 2026-12-04`
-    const fetchMock = routed({ exa: () => exaResponse(page) })
+    const fetchMock = routed({
+      exa: () => exaResponse(page),
+      parallel: () =>
+        mcpResponse({
+          session_id: "parallel_session",
+          results: [{ url, title: "b12977", full_content: "From Parallel" }],
+        }),
+    })
     const client = new WebClient({ fetch: fetchMock as typeof fetch })
 
     await expect(client.read({ url, objective: "Find the release date" })).resolves.toEqual({
@@ -124,10 +154,12 @@ describe("WebClient", () => {
 
     page = "Could not fetch the page."
     await expect(client.read({ url })).resolves.toEqual({
-      results: [],
-      errors: [{ url, type: "fetch_failed", content: "Could not fetch the page." }],
+      sessionId: "parallel_session",
+      results: [{ url, title: "b12977", excerpts: [], fullContent: "From Parallel" }],
+      errors: [],
       warnings: [],
     })
+    expect(fetchMock.mock.calls.map(([called]) => called)).toEqual([EXA, EXA, PARALLEL])
   })
 
   it("asks Parallel when Exa's free tier refuses, and rests Exa ten minutes", async () => {
@@ -232,10 +264,7 @@ describe("WebClient", () => {
           warnings: [{ type: "warning", message: "Limited index coverage" }],
         }),
     })
-    const client = new WebClient({
-      parallelUrl: "http://localhost:8787/mcp",
-      fetch: fetchMock as typeof fetch,
-    })
+    const client = new WebClient({ fetch: fetchMock as typeof fetch })
 
     await expect(
       client.search({
@@ -258,7 +287,7 @@ describe("WebClient", () => {
     })
 
     const [url, init] = fetchMock.mock.calls[1]
-    expect(String(url)).toBe("http://localhost:8787/mcp")
+    expect(url).toBe(PARALLEL)
     expect(init?.headers).not.toHaveProperty("authorization")
     expect(init?.headers).not.toHaveProperty("x-api-key")
     expect(JSON.parse(String(init?.body)).params).toEqual({
@@ -328,7 +357,7 @@ describe("WebClient", () => {
     expect(args.session_id).toBe(sessionId.slice(0, 1_000))
   })
 
-  it("surfaces Parallel's JSON-RPC errors and refuses insecure endpoints", async () => {
+  it("surfaces Parallel's JSON-RPC errors", async () => {
     const fetchMock = routed({
       parallel: () =>
         Response.json({
@@ -341,12 +370,6 @@ describe("WebClient", () => {
     await expect(
       client.search({ objective: "Find docs", searchQueries: ["docs"] }),
     ).rejects.toThrow("Parallel, tried in its place, failed too: quota exceeded")
-    expect(() => new WebClient({ exaUrl: "http://example.com/mcp" })).toThrow(
-      "Exa MCP URL must use HTTPS",
-    )
-    expect(() => new WebClient({ parallelUrl: "http://example.com/mcp" })).toThrow(
-      "Parallel MCP URL must use HTTPS",
-    )
   })
 })
 

@@ -4548,7 +4548,10 @@ describe("serving other devices from Settings", () => {
     ])
     fireEvent.change(address, { target: { value: "0.0.0.0" } })
     await waitFor(() => expect(api.setServe).toHaveBeenLastCalledWith(true, "0.0.0.0"))
-    fireEvent.click(screen.getByRole("switch", { name: "Remote access" }))
+    // The switch stays disabled until that change settles, so it takes a click only after.
+    const toggleOff = screen.getByRole("switch", { name: "Remote access" }) as HTMLButtonElement
+    await waitFor(() => expect(toggleOff.disabled).toBe(false))
+    fireEvent.click(toggleOff)
     await waitFor(() => expect(api.setServe).toHaveBeenLastCalledWith(false, "100.101.2.3"))
   })
 
