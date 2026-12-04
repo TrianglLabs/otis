@@ -130,6 +130,7 @@ async function renderConversation(pending: PendingPermission) {
     getWindowState: async () => ({ fullscreen: false }),
     subscribeWindowState: () => () => {},
     listModels: async () => [],
+    listModelScores: async () => ({}),
     respondToPermission,
     subscribe: (next: (event: DesktopEvent) => void) => {
       listener = next
