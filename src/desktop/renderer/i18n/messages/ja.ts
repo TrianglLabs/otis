@@ -158,7 +158,7 @@ export const ja: Messages = {
   "models.cardThinkingOn": "あり",
   "models.cardThinkingOff": "なし",
   "models.cardHostedSource": "{{provider}} のモデル一覧より。",
-  "models.paretoFront": "コスパ最良",
+  "models.paretoFront": "価格帯で最良",
   "models.factIntelligenceTerm": "知能",
   "models.factIntelligenceHint": "Artificial Analysis の Intelligence Index",
   "models.factGpqaTerm": "GPQA",

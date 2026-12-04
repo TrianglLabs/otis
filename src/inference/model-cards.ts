@@ -135,6 +135,23 @@ export const LOCAL_MODEL_CARDS: Readonly<Record<string, LocalModelCard>> = {
     ],
     source: `${HF}Qwen/Qwen3.8-Flash-Next`,
   },
+  "Qwen/Qwen4-35B-A3B": {
+    author: "Qwen",
+    summary:
+      "The first open Qwen4 model: a 35B mixture of experts with 3B active per token, 20B of " +
+      "n-gram embeddings, image input, and a native 1M context.",
+    bestAt: [
+      "Long-horizon agentic work across professional workflows, which Qwen built the release around",
+      "Visual and creative coding: frontend, 3D modeling, and game development",
+      "Long contexts, where hybrid linear and sparse attention keep the cache small",
+    ],
+    worstAt: [
+      "Download size: the n-gram table makes a 3B-active model a 33 GB download, though it stays " +
+        "on disk at run time",
+      "Low thinking effort in multi-turn agent work, which Qwen warns can cost more overall",
+    ],
+    source: `${HF}Qwen/Qwen4-35B-A3B`,
+  },
   "openai/gpt-oss-20b": {
     author: "OpenAI",
     summary:

@@ -164,7 +164,7 @@ export const uk: Messages = {
   "models.cardThinkingOn": "Так",
   "models.cardThinkingOff": "Ні",
   "models.cardHostedSource": "Зі списку моделей {{provider}}.",
-  "models.paretoFront": "Найкраща цінність",
+  "models.paretoFront": "Найкраща за свою ціну",
   "models.factIntelligenceTerm": "Інтелект",
   "models.factIntelligenceHint": "Intelligence Index від Artificial Analysis",
   "models.factGpqaTerm": "GPQA",

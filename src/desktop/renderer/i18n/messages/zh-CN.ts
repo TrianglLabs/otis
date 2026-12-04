@@ -157,7 +157,7 @@ export const zhCN: Messages = {
   "models.cardThinkingOn": "是",
   "models.cardThinkingOff": "否",
   "models.cardHostedSource": "来自 {{provider}} 的模型列表。",
-  "models.paretoFront": "最佳性价比",
+  "models.paretoFront": "同价位最佳",
   "models.factIntelligenceTerm": "智能",
   "models.factIntelligenceHint": "Artificial Analysis 智能指数",
   "models.factGpqaTerm": "GPQA",

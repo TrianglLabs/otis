@@ -159,7 +159,7 @@ export const de: Messages = {
   "models.cardThinkingOn": "Ja",
   "models.cardThinkingOff": "Nein",
   "models.cardHostedSource": "Aus der Modellliste von {{provider}}.",
-  "models.paretoFront": "Preis-Leistung",
+  "models.paretoFront": "Top in seiner Preisklasse",
   "models.factIntelligenceTerm": "Intelligenz",
   "models.factIntelligenceHint": "Intelligence Index von Artificial Analysis",
   "models.factGpqaTerm": "GPQA",

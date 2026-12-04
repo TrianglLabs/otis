@@ -158,7 +158,7 @@ export const ko: Messages = {
   "models.cardThinkingOn": "예",
   "models.cardThinkingOff": "아니요",
   "models.cardHostedSource": "{{provider}} 모델 목록에서 가져왔습니다.",
-  "models.paretoFront": "최고 가성비",
+  "models.paretoFront": "가격대 최고",
   "models.factIntelligenceTerm": "지능",
   "models.factIntelligenceHint": "Artificial Analysis Intelligence Index",
   "models.factGpqaTerm": "GPQA",

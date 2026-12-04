@@ -164,7 +164,7 @@ export const pl: Messages = {
   "models.cardThinkingOn": "Tak",
   "models.cardThinkingOff": "Nie",
   "models.cardHostedSource": "Z listy modeli {{provider}}.",
-  "models.paretoFront": "Najlepsza wartość",
+  "models.paretoFront": "Najlepszy w swojej cenie",
   "models.factIntelligenceTerm": "Inteligencja",
   "models.factIntelligenceHint": "Intelligence Index od Artificial Analysis",
   "models.factGpqaTerm": "GPQA",

@@ -69,6 +69,7 @@ describe("local model catalog", () => {
       "Qwen/Qwen3.8-27B",
       "ConwayResearch/Underdog-Saluki-27B-1.0",
       "Qwen/Qwen3.8-Flash-Next",
+      "Qwen/Qwen4-35B-A3B",
       "google/gemma-4-26B-A4B-it",
       "thinkingmachines/Inkling-2-Mini",
       "google/gemma-4-31B-it",

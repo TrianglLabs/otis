@@ -93,7 +93,8 @@ export function memoryRequiredFor(model: LocalModelSpec, contextLength: number) 
   const masks = 2 * contextLength * MICRO_BATCH_TOKENS * 2
   const activations = ACTIVATION_WIDTHS * model.hiddenSize * MICRO_BATCH_TOKENS * 4
   return (
-    localModelWeightBytes(model) +
+    localModelWeightBytes(model) -
+    (model.lazyBytes ?? 0) +
     kvCacheBytes(model.attention, contextLength) +
     RUNTIME_FLOOR_BYTES +
     logits +

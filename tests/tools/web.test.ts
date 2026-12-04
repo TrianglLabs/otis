@@ -1,11 +1,27 @@
 import { describe, expect, it, vi } from "vitest"
 import { executeToolCall } from "../../src/tools/index.js"
-import type { ParallelClient } from "../../src/web/client.js"
+import type { WebClient } from "../../src/web/client.js"
 
 describe("web tools", () => {
+  it("keeps the conversation's Parallel session through an Exa answer, which has none", async () => {
+    const search = vi.fn(async () => ({
+      results: [{ url: "https://example.com", title: "Example", excerpts: ["From Exa"] }],
+      warnings: [],
+    }))
+    const webClient = { search, read: vi.fn() } as unknown as WebClient
+    const webSession = { id: "parallel_session" }
+
+    const result = await executeToolCall(
+      { name: "web_search", input: { objective: "Find it", searchQueries: ["it"] } },
+      { webClient, webSession },
+    )
+
+    expect(webSession).toEqual({ id: "parallel_session" })
+    expect(result.output).toContain("From Exa")
+  })
+
   it("formats direct Parallel search results as bounded tool context", async () => {
     const search = vi.fn(async () => ({
-      searchId: "search_1",
       sessionId: "parallel_session",
       results: [
         {
@@ -17,7 +33,7 @@ describe("web tools", () => {
       ],
       warnings: [],
     }))
-    const webClient = { search, read: vi.fn() } as unknown as ParallelClient
+    const webClient = { search, read: vi.fn() } as unknown as WebClient
     const webSession = {}
 
     const result = await executeToolCall(
@@ -46,7 +62,6 @@ describe("web tools", () => {
 
   it("uses full extracted content and reports extraction failures", async () => {
     const read = vi.fn(async () => ({
-      extractId: "extract_1",
       sessionId: "parallel_session",
       results: [
         {
@@ -59,7 +74,7 @@ describe("web tools", () => {
       errors: [{ url: "https://example.com/missing", type: "NOT_FOUND", status: 404 }],
       warnings: ["One URL failed"],
     }))
-    const webClient = { search: vi.fn(), read } as unknown as ParallelClient
+    const webClient = { search: vi.fn(), read } as unknown as WebClient
     const webSession = { id: "search_session" }
 
     const result = await executeToolCall(

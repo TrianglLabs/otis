@@ -17,7 +17,7 @@ import type { JsonlSession, PromptAdmission } from "../storage/session.js"
 import type { SessionTurnDetails } from "../storage/session-events.js"
 import { countDiffLines, describeToolCall, type ToolActivityKind } from "../tools/activity.js"
 import { providerTools, type RoutineStore } from "../tools/index.js"
-import type { ParallelClient } from "../web/client.js"
+import type { WebClient } from "../web/client.js"
 import { type ArtifactStore, sessionArtifactPublisher } from "./artifacts.js"
 import type { GatedInferenceClient, InferenceGate } from "./models.js"
 import type { SessionCoordinator } from "./sessions.js"
@@ -168,7 +168,7 @@ type ConversationOptions = {
   sessions: SessionCoordinator
   transcript: TranscriptStore
   subagents: SubagentTraces
-  webClient: ParallelClient
+  webClient: WebClient
   cwd: string
   /** The host's routines for the `routines` tool, or why there are none. */
   routines: () => RoutineStore | { error: string }

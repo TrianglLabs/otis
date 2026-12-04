@@ -156,7 +156,7 @@ export const en = {
   "models.cardThinkingOn": "Yes",
   "models.cardThinkingOff": "No",
   "models.cardHostedSource": "From {{provider}}'s model list.",
-  "models.paretoFront": "Best value",
+  "models.paretoFront": "Best at its price",
   "models.factIntelligenceTerm": "Intelligence",
   "models.factIntelligenceHint": "Artificial Analysis Intelligence Index",
   "models.factGpqaTerm": "GPQA",

@@ -16,6 +16,9 @@ type ThinkingCapability = {
 const CAPABILITIES: Record<string, ThinkingCapability> = {
   "Qwen/Qwen3.8-27B": { levels: ["off", "low", "medium", "xhigh"], defaultLevel: "xhigh" },
   "Qwen/Qwen3.8-Flash-Next": { levels: ["off", "low", "medium", "xhigh"], defaultLevel: "xhigh" },
+  // Qwen4's template accepts these four and defaults to high:
+  // https://huggingface.co/Qwen/Qwen4-35B-A3B
+  "Qwen/Qwen4-35B-A3B": { levels: ["off", "low", "high", "xhigh"], defaultLevel: "high" },
   // Saluki ships Qwen3.8's template: https://huggingface.co/ConwayResearch/Underdog-Saluki-27B-1.0
   "ConwayResearch/Underdog-Saluki-27B-1.0": {
     levels: ["off", "low", "medium", "xhigh"],

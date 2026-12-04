@@ -112,7 +112,7 @@ import {
   writeProjectInstructions,
 } from "../storage/workspace-registry.js"
 import { providerTools } from "../tools/index.js"
-import { ParallelClient } from "../web/client.js"
+import { WebClient } from "../web/client.js"
 import { ArtifactStore } from "./artifacts.js"
 import {
   Conversation,
@@ -446,7 +446,7 @@ export class Application {
   /** The approval surface every runtime asks through; `status().permission` is its head. */
   readonly permissions = new PermissionBroker()
   // A web request that cannot get through makes the network be checked at once.
-  readonly webClient = new ParallelClient({
+  readonly webClient = new WebClient({
     onUnreachable: () => {
       if (this.#networkWatch) void this.checkNetwork()
     },
@@ -479,7 +479,7 @@ export class Application {
   #imageSupport: { modelId: string; promise: Promise<void> } | undefined
   /** Hosted providers stopped answering; cleared when one answers again. */
   #offline = false
-  /** Parallel, which the web tools reach, stopped answering; cleared when it answers again. */
+  /** Neither web service answers, Exa or Parallel; cleared when one answers again. */
   #webOffline = false
   /** Sessions already told this time offline that nothing on this machine can take over. */
   #stranded = new WeakSet<SessionRuntime>()
@@ -781,9 +781,9 @@ export class Application {
 
   /**
    * Starts following the network for an interface that shows it. The machine's addresses are
-   * compared every few seconds, which sends nothing; the hosted providers in use and Parallel are
-   * asked when those change, when a request cannot get through, and every half minute while
-   * either does not answer.
+   * compared every few seconds, which sends nothing; the hosted providers in use and the web
+   * services are asked when those change, when a request cannot get through, and every half
+   * minute while either does not answer.
    */
   watchNetwork() {
     if (this.#networkWatch) return
@@ -802,10 +802,10 @@ export class Application {
   }
 
   /**
-   * Asks the hosted providers the sessions use, and Parallel, whether they answer, then puts every
-   * idle session where that allows: on an on-device model while no provider does, back on its own
-   * once one does. Turns offer the web tools only while Parallel answers. Never rejects: a check
-   * that could not finish waits for the next one.
+   * Asks the hosted providers the sessions use, and the web services, whether they answer, then
+   * puts every idle session where that allows: on an on-device model while no provider does, back
+   * on its own once one does. Turns offer the web tools only while Exa or Parallel answers. Never
+   * rejects: a check that could not finish waits for the next one.
    */
   checkNetwork() {
     return this.#serialNetwork(async () => {

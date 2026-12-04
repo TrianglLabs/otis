@@ -66,6 +66,7 @@ const SALUKI = "ConwayResearch/Underdog-Saluki-27B-1.0"
 const LFM_24B = "LiquidAI/LFM2.5-24B-A2B"
 const QWEN = "Qwen/Qwen3.8-27B"
 const FLASH = "Qwen/Qwen3.8-Flash-Next"
+const QWEN4 = "Qwen/Qwen4-35B-A3B"
 const GLM = "zai-org/GLM-5.3"
 const ORNITH = "ornith-ai/Ornith-1.5-9B"
 const GEMMA = "google/gemma-4-12B-it"
@@ -115,11 +116,12 @@ describe("model picker catalog", () => {
     [18, [ORNITH, GEMMA]],
     [24, [LFM_24B]],
     [32, [LFM_24B]],
-    // Qwen3.8 27B with its vision projector needs 23.43 GiB at 64K, past a 36 GiB working set.
-    [36, [LFM_24B]],
-    [48, [QWEN]],
-    [64, [QWEN]],
-    [96, [QWEN]],
+    // Qwen4 35B A3B fits a 36 GiB working set at 64K because its 11.5 GB n-gram table stays on
+    // disk; Qwen3.8 27B, below it in preference, needs 23.43 GiB.
+    [36, [QWEN4]],
+    [48, [QWEN4]],
+    [64, [QWEN4]],
+    [96, [QWEN4]],
     [128, [FLASH]],
     [192, [FLASH]],
     [256, [FLASH]],
@@ -153,10 +155,10 @@ describe("model picker catalog", () => {
   it.each([
     [16, [ORNITH, GEMMA]],
     [24, [LFM_24B]],
-    [32, [QWEN]],
-    [36, [QWEN]],
-    [48, [QWEN]],
-    [96, [QWEN]],
+    [32, [QWEN4]],
+    [36, [QWEN4]],
+    [48, [QWEN4]],
+    [96, [QWEN4]],
     [128, [FLASH]],
     [384, [FLASH]],
     [512, [GLM]],
@@ -170,15 +172,15 @@ describe("model picker catalog", () => {
         (hardware.gpuMemoryBytes ?? 0) - GIBIBYTE,
       )
     }
-    // The measured working set of this 36 GiB M4 Max (macOS 27.0) stars Qwen3.8 27B.
+    // The measured working set of this 36 GiB M4 Max (macOS 27.0) stars Qwen4 35B A3B.
     if (ramGiB !== 36) return
     const measured = await macHardware(36, 0, "27.0.0")
     expect(measured.gpuMemoryBytes).toBe(30_150_672_384)
-    await expect(recommendedIds(measured)).resolves.toEqual([QWEN])
+    await expect(recommendedIds(measured)).resolves.toEqual([QWEN4])
   })
 
   it("stars a GPU-resident model on a 96 GiB Mac once iogpu.wired_limit_mb is raised", async () => {
-    await expect(recommendedIds(await macHardware(96))).resolves.toEqual([QWEN])
+    await expect(recommendedIds(await macHardware(96))).resolves.toEqual([QWEN4])
     await expect(recommendedIds(await macHardware(96, 86_016))).resolves.toEqual([FLASH])
   })
 
@@ -205,11 +207,11 @@ describe("model picker catalog", () => {
     [15, [SALUKI]],
     [16, [LFM_24B]],
     [20, [LFM_24B]],
-    [24, [LFM_24B]],
-    [32, [QWEN]],
-    [48, [QWEN]],
-    [64, [QWEN]],
-    [80, [QWEN]],
+    [24, [QWEN4]],
+    [32, [QWEN4]],
+    [48, [QWEN4]],
+    [64, [QWEN4]],
+    [80, [QWEN4]],
     [96, [FLASH]],
     [192, [FLASH]],
     [256, [FLASH]],
@@ -222,7 +224,7 @@ describe("model picker catalog", () => {
   it.each([
     32, 64, 128, 256, 1024,
   ])("keeps the 24 GiB GPU recommendation stable with %d GiB host RAM", async (ramGiB) => {
-    await expect(recommendedIds(linuxHardware(ramGiB, 24))).resolves.toEqual([LFM_24B])
+    await expect(recommendedIds(linuxHardware(ramGiB, 24))).resolves.toEqual([QWEN4])
   })
 
   it.each([
@@ -241,6 +243,7 @@ describe("model picker catalog", () => {
     )
     expect(local.map((item) => item.id)).toEqual([
       LFM_24B,
+      QWEN4,
       QWEN,
       SALUKI,
       ORNITH,
@@ -262,14 +265,29 @@ describe("model picker catalog", () => {
 
   it("includes weights, 64K cache, runtime buffers, and headroom at the VRAM boundary", async () => {
     const hardware = linuxHardware(64, 24)
-    const model = findLocalModel(QWEN)
-    if (!model) throw new Error("missing Qwen catalog entry")
+    const model = findLocalModel(QWEN4)
+    if (!model) throw new Error("missing Qwen4 catalog entry")
     const boundary =
       memoryRequiredFor(model, 65_536) + inferenceMemoryBudget(hardware).deviceHeadroomBytes
-    await expect(recommendedIds({ ...hardware, gpuMemoryBytes: boundary })).resolves.toEqual([QWEN])
+    await expect(recommendedIds({ ...hardware, gpuMemoryBytes: boundary })).resolves.toEqual([
+      QWEN4,
+    ])
+    // A byte short, and Qwen3.8 27B, next in preference, needs more still.
     await expect(recommendedIds({ ...hardware, gpuMemoryBytes: boundary - 1 })).resolves.toEqual([
       LFM_24B,
     ])
+  })
+
+  it("leaves the weights llama.cpp keeps on disk out of the footprint, not out of the download", () => {
+    const model = findLocalModel(QWEN4)
+    if (!model) throw new Error("missing Qwen4 catalog entry")
+    const files = localModelFiles(model).reduce((sum, file) => sum + file.size, 0)
+    const lazy = model.lazyBytes ?? 0
+    expect(lazy).toBe(11_520_258_048)
+    expect(memoryRequiredFor(model, 65_536)).toBe(
+      memoryRequiredFor({ ...model, lazyBytes: undefined }, 65_536) - lazy,
+    )
+    expect(memoryRequiredFor(model, 65_536)).toBeLessThan(files)
   })
 
   it("accounts for each GPU's margin before recommending a larger model", async () => {
@@ -278,11 +296,12 @@ describe("model picker catalog", () => {
         env: { platform: "linux", arch: "x64", totalMemoryBytes: 64 * GIBIBYTE },
         nvidiaSmi: async () => nvidiaOutput,
       })
-    // Equal combined VRAM, but two devices need 2 GiB rather than 1 GiB of headroom.
-    const single = await probe("0, GPU-0, NVIDIA GPU, 25600\n")
-    const dual = await probe("0, GPU-0, NVIDIA GPU, 12800\n1, GPU-1, NVIDIA GPU, 12800\n")
+    // Equal combined VRAM, but two devices need 2 GiB rather than 1 GiB of headroom, and Qwen4
+    // 35B A3B's 22.86 GiB at 64K fits between the two.
+    const single = await probe("0, GPU-0, NVIDIA GPU, 25000\n")
+    const dual = await probe("0, GPU-0, NVIDIA GPU, 12500\n1, GPU-1, NVIDIA GPU, 12500\n")
     expect(single.gpuMemoryBytes).toBe(dual.gpuMemoryBytes)
-    await expect(recommendedIds(single)).resolves.toEqual([QWEN])
+    await expect(recommendedIds(single)).resolves.toEqual([QWEN4])
     await expect(recommendedIds(dual)).resolves.toEqual([LFM_24B])
   })
 
@@ -306,7 +325,8 @@ describe("model picker catalog", () => {
     // 26B A4B 18 GiB.
     [16, [GPT_OSS]],
     [24, [GPT_OSS, LFM_24B, GEMMA_A4B]],
-    [32, [GPT_OSS, LFM_24B, GEMMA_A4B]],
+    // Qwen4 35B A3B runs 3B active per token and keeps its n-gram table on disk.
+    [32, [QWEN4]],
     [128, [FLASH]],
     [1024, [FLASH]],
   ])("prefers mixtures of experts and small dense models on a CPU-only host with %d GiB RAM", async (ramGiB, ids) => {
@@ -328,12 +348,18 @@ describe("model picker catalog", () => {
       unifiedMemory: true,
       gpuVendor,
     })
-    await expect(recommendedIds(unified("intel"))).resolves.toEqual([GPT_OSS, LFM_24B, GEMMA_A4B])
-    await expect(recommendedIds(unified("amd"))).resolves.toEqual([QWEN])
+    // Qwen4 35B A3B leads both orders, so the Intel machine shows its CPU order a size down.
+    await expect(
+      recommendedIds({ ...unified("intel"), totalMemoryBytes: 24 * GIBIBYTE }),
+    ).resolves.toEqual([GPT_OSS, LFM_24B, GEMMA_A4B])
+    await expect(
+      recommendedIds({ ...unified("amd"), totalMemoryBytes: 24 * GIBIBYTE }),
+    ).resolves.toEqual([LFM_24B])
   })
 
   it("uses the CPU preference order when a Vulkan device does not report VRAM", async () => {
-    await expect(recommendedIds(linuxHardware(32))).resolves.toEqual([GPT_OSS, LFM_24B, GEMMA_A4B])
+    await expect(recommendedIds(linuxHardware(32))).resolves.toEqual([QWEN4])
+    await expect(recommendedIds(linuxHardware(24))).resolves.toEqual([GPT_OSS, LFM_24B, GEMMA_A4B])
   })
 
   it("does not recommend when nothing fits 4 GiB of unified memory", async () => {
@@ -345,9 +371,7 @@ describe("model picker catalog", () => {
     2 * GIBIBYTE,
   ])("falls back to the CPU preference order when %d bytes of VRAM hold no model", async (gpuMemoryBytes) => {
     await expect(recommendedIds({ ...linuxHardware(64, 24), gpuMemoryBytes })).resolves.toEqual([
-      GPT_OSS,
-      LFM_24B,
-      GEMMA_A4B,
+      QWEN4,
     ])
   })
 
@@ -381,7 +405,7 @@ describe("model picker catalog", () => {
   })
 
   it("shows the GPU-budgeted context and memory cost, and labels manual CPU offload", async () => {
-    const model = findLocalModel("Qwen/Qwen3.8-27B")
+    const model = findLocalModel(QWEN4)
     if (!model) throw new Error("missing catalog entry")
     for (const gpuGiB of [20, 32]) {
       const items = await listModelPickerItems({
@@ -403,7 +427,8 @@ describe("model picker catalog", () => {
       if (!row) throw new Error("missing picker row")
       expect(isSelectablePickerItem(row)).toBe(true)
       expect(row.recommended).toBe(gpuGiB === 32)
-      expect(row.contextLength).toBe(gpuGiB === 32 ? 185_344 : 65_536)
+      // Ten cached layers at 2 KiB a token: 32 GiB holds 442K of context beside the weights.
+      expect(row.contextLength).toBe(gpuGiB === 32 ? 452_608 : 65_536)
       expect(row.availabilityLabel).toContain(
         formatMemoryLabel(memoryRequiredFor(model, row.contextLength)),
       )
@@ -527,6 +552,7 @@ describe("model picker catalog", () => {
     ).toEqual([
       GLM,
       FLASH,
+      QWEN4,
       QWEN,
       LFM_24B,
       SALUKI,
@@ -1158,6 +1184,7 @@ describe("model picker catalog", () => {
       [QWEN]: "Est. 256K",
       [SALUKI]: "Est. 256K",
       [FLASH]: "Est. 256K",
+      [QWEN4]: "Est. 1M",
       [LFM_24B]: "Est. 128K",
       [GPT_OSS]: "Est. 128K",
       [GEMMA_A4B]: "Est. 256K",
@@ -1175,6 +1202,7 @@ describe("model picker catalog", () => {
       (item): item is LocalPickerChoice => item.kind === "model" && item.provider === "local",
     )
     expect(local.map((item) => item.id)).toEqual([
+      QWEN4,
       GPT_OSS,
       LFM_24B,
       GEMMA_A4B,

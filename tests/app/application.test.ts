@@ -33,7 +33,7 @@ import { SkillManager } from "../../src/skills/manager.js"
 import { createSession, listSessions } from "../../src/storage/session.js"
 import { defaultSessionDirectory } from "../../src/storage/session-files.js"
 import { acquireSessionLock } from "../../src/storage/session-lock.js"
-import { ParallelClient } from "../../src/web/client.js"
+import { WebClient } from "../../src/web/client.js"
 import { useOtisHome } from "./support/otis-home.js"
 
 const mocks = vi.hoisted(() => ({
@@ -99,7 +99,7 @@ beforeEach(() => {
   mocks.executeTurn.mockReset()
   mocks.reachable.mockReset().mockResolvedValue(true)
   // Network checks also ask Parallel; tests never reach it.
-  vi.spyOn(ParallelClient.prototype, "reachable").mockResolvedValue(true)
+  vi.spyOn(WebClient.prototype, "reachable").mockResolvedValue(true)
   mocks.pickerItems.mockReset().mockResolvedValue([])
 })
 
@@ -974,7 +974,7 @@ describe("Application offline fallback", () => {
   it("offers the web tools only while Parallel answers, on hosted and local models alike", async () => {
     const app = await ready("otis-app-offline-")
     serve(app, fakeClient, gptOss)
-    const web = vi.mocked(ParallelClient.prototype.reachable).mockResolvedValue(false)
+    const web = vi.mocked(WebClient.prototype.reachable).mockResolvedValue(false)
     const tools: string[][] = []
     mocks.executeTurn.mockImplementation(async (options: TurnRunnerOptions) => {
       tools.push((options.agent.tools ?? []).map((tool) => tool.name))

@@ -68,6 +68,12 @@ export type LocalModelSpec = {
    */
   mmproj?: LocalGgufFile
   quant: string
+  /**
+   * Bytes of `ggufFiles` that llama.cpp's default `--lazy-mode auto` leaves on disk and reads on
+   * demand (an eligible tensor over 4 GiB, such as a per-layer embedding table): downloaded but
+   * never resident, so the fit does not count them.
+   */
+  lazyBytes?: number
   /** The first packing whose rule matches wins; otherwise the last packing. */
   packings?: readonly [LocalModelPacking, ...LocalModelPacking[]]
   nativeContextLength: number
@@ -289,6 +295,45 @@ export const LOCAL_MODELS: readonly LocalModelSpec[] = [
     attention: { groups: [{ layers: 12, kvHeads: 2, headDim: 256 }] },
     vocabSize: 248_320,
     hiddenSize: 2_560,
+  },
+  {
+    id: "Qwen/Qwen4-35B-A3B",
+    displayName: "Qwen4 35B A3B",
+    sourceModel: "Qwen/Qwen4-35B-A3B",
+    // Qwen publishes no GGUF; ggml-org's conversion of the official checkpoint (849378c8).
+    ggufRepo: "ggml-org/Qwen4-35B-A3B-GGUF",
+    ggufRevision: "5582a44ed7ba36fa308da296ca31b1fd8874bb23",
+    ggufFiles: [
+      {
+        name: "Qwen4-35B-A3B-Q4_K-00001-of-00003.gguf",
+        sha256: "3541f3a49fa532033534566924d059f408365636fb0bb7e43743e3a1868e972c",
+        size: 10_948_032,
+      },
+      {
+        name: "Qwen4-35B-A3B-Q4_K-00002-of-00003.gguf",
+        sha256: "5adee87dac6970b651dae0221d822f8ffbe99f3dbd49b9f654c750ae091a0634",
+        size: 27_989_660_224,
+      },
+      {
+        name: "Qwen4-35B-A3B-Q4_K-00003-of-00003.gguf",
+        sha256: "70d8ede707bb6c36bdd91c3d728b76378e61a991177cdcc7b65bee70dde5f5e7",
+        size: 4_897_230_240,
+      },
+    ],
+    mmproj: {
+      name: "mmproj-Qwen4-35B-A3B-Q8_0.gguf",
+      sha256: "a9a7a9f782a7865bf7df063814d0c7914d4c726979c397f9bcad7bd8a79cc491",
+      size: 614_194_208,
+    },
+    quant: "Q4_K",
+    // The 20B n-gram table, per_layer_token_embd at IQ4_NL, as the GGUF's tensor table sizes it.
+    lazyBytes: 11_520_258_048,
+    nativeContextLength: 1_048_576,
+    supportsImageInput: true,
+    // Ten sparse-attention layers cache KV; the thirty Gated DeltaNet layers keep fixed state.
+    attention: { groups: [{ layers: 10, kvHeads: 2, headDim: 256 }] },
+    vocabSize: 248_320,
+    hiddenSize: 2_048,
   },
   {
     id: "openai/gpt-oss-20b",

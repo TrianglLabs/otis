@@ -14,7 +14,7 @@ database, or cloud synchronization dependency. Hosted inference goes directly to
 Together AI, Baseten, Prime Intellect, River AI, or OpenRouter) with a user-owned API key for that provider.
 Local inference runs Otis-managed `llama-server` or connects to a user-managed oMLX server or NVIDIA PAIR proxy on loopback;
 PAIR owns its cluster and routes requests across the user's local network. Web search and extraction go directly to
-Parallel's Search MCP. `otis serve` runs the desktop runtime as a daemon on the user's own machine; a desktop app pairs
+Exa's MCP, and to Parallel's Search MCP when Exa fails, both on their keyless free tiers. `otis serve` runs the desktop runtime as a daemon on the user's own machine; a desktop app pairs
 with it over a private network using a local token. There is no relay, account, or Otis-operated endpoint in between.
 
 ## Current technical decisions
@@ -29,13 +29,13 @@ with it over a private network using a local token. There is no relay, account, 
 - Inference: the hosted providers' OpenAI-compatible chat completions (Fireworks, Together AI, Baseten, Prime
   Intellect, River AI, OpenRouter), called directly from the local runtime; local models via either Otis-managed llama.cpp
   `llama-server`, user-managed oMLX, or an NVIDIA PAIR endpoint on loopback.
-- Web access: Parallel Search MCP, called directly from the local runtime.
+- Web access: Exa's MCP, then Parallel Search MCP when Exa fails, called directly from the local runtime with no key.
 - Models: curated official Hugging Face checkpoints for managed local GGUF, live user-managed oMLX and PAIR endpoint inventory,
   plus user-selectable hosted models that are known to support tool calling (see the model policy).
 - Configuration: private local file, with `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `BASETEN_API_KEY`,
   `PRIME_API_KEY`, `RIVER_API_KEY`, and `OPENROUTER_API_KEY` as environment overrides.
 - Sessions and usage: append-only local JSONL events.
-- Tools: local structured tools plus direct Parallel-backed `web_search` and `web_read`.
+- Tools: local structured tools plus direct Exa- and Parallel-backed `web_search` and `web_read`.
 - Distribution: GitHub Actions and GitHub Releases.
 - Remote use: `otis serve` over one WebSocket per client with a pairing token; the client keeps window preferences,
   the daemon owns everything else. Not TLS; private networks only.

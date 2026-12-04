@@ -868,9 +868,9 @@ describe("AppShell settings navigation", () => {
     // Ranked by score; GLM 5.3 at Together's price, blended three input to one output.
     const rows = [...document.querySelectorAll("button.settingsCompare-row")]
     expect(rows.map((row) => row.querySelector(".settingsCompare-name")?.textContent)).toEqual([
-      "GLM 5.3Best value",
+      "GLM 5.3Best at its price",
       "Pricey",
-      "CheapBest value",
+      "CheapBest at its price",
     ])
     expect(rows[0].textContent).toContain("Together AI")
     expect(rows[0].textContent).toContain("$0.75")
@@ -915,7 +915,7 @@ describe("AppShell settings navigation", () => {
     const dialog = screen.getByRole("dialog", { name: "GLM 5.3" })
     const card = within(dialog)
     expect(card.getByText("Z.ai · Together AI")).toBeTruthy()
-    expect(card.getByText("Best value")).toBeTruthy()
+    expect(card.getByText("Best at its price")).toBeTruthy()
     // Each score in a tile of its own, saying where it comes from.
     const scores = [...dialog.querySelectorAll(".modelCard-score")].map((tile) => tile.textContent)
     expect(scores).toEqual([
@@ -931,9 +931,11 @@ describe("AppShell settings navigation", () => {
     const listModelScores = vi.fn(async () => ({}))
     await renderApp(fakeApi({ listModelScores, getSnapshot: vi.fn(async () => SNAPSHOT) }))
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    // The hidden model picker asked at mount, which costs nothing without a key; the page does not.
+    const asked = listModelScores.mock.calls.length
     fireEvent.click(await screen.findByRole("tab", { name: "Model comparison" }))
     expect(screen.getByText(/Add an OpenRouter key under Inference/)).toBeTruthy()
-    expect(listModelScores).not.toHaveBeenCalled()
+    expect(listModelScores).toHaveBeenCalledTimes(asked)
   })
 
   it("searches, groups, pages, and bulk-toggles a long hosted catalog", async () => {
@@ -1742,9 +1744,10 @@ describe("AppShell settings navigation", () => {
     })
     await renderApp(api)
 
-    // Open the catalog from the composer's model chip.
+    // Open the catalog from the composer's model chip; it loaded once already, at mount.
     fireEvent.click(screen.getByRole("button", { name: "gpt-oss 20B" }))
     await act(async () => {})
+    const loads = vi.mocked(api.listModels).mock.calls.length
     expect(screen.getByRole("dialog", { name: "Select a model" })).toBeTruthy()
     expect(screen.queryByRole("heading", { name: "Select a model" })).toBeNull()
 
@@ -1789,7 +1792,7 @@ describe("AppShell settings navigation", () => {
       .closest(".modelPicker-row")
       ?.querySelector(".modelPicker-select")
     expect((uncachedSelect as HTMLButtonElement).disabled).toBe(true)
-    expect(api.listModels).toHaveBeenCalledTimes(1) // no refetch while the deletion is pending
+    expect(api.listModels).toHaveBeenCalledTimes(loads) // no refetch while the deletion is pending
 
     // The removal settles: the catalog refetches and the disabled controls come back.
     catalog = catalog.map((item) =>
@@ -1801,7 +1804,7 @@ describe("AppShell settings navigation", () => {
       resolveDelete?.({ ok: true })
     })
     await act(async () => {})
-    expect(api.listModels).toHaveBeenCalledTimes(2)
+    expect(api.listModels).toHaveBeenCalledTimes(loads + 1)
     expect(screen.queryByText("Deleting Qwen3.8 27B…")).toBeNull()
     // The row is back to its downloadable state: no delete affordance, name still listed, selection
     // live.
@@ -1824,7 +1827,7 @@ describe("AppShell settings navigation", () => {
     expect(
       (within(screen.getByRole("dialog")).getByRole("textbox") as HTMLInputElement).value,
     ).toBe("")
-    expect(api.listModels).toHaveBeenCalledTimes(3)
+    expect(api.listModels).toHaveBeenCalledTimes(loads + 2)
   })
 
   it("shows the Debug mode toggle only outside production builds", async () => {

@@ -84,22 +84,33 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
+  // The catalog and its scores. An answer the same as the last keeps the state as it was, so no
+  // row renders again for nothing.
   const load = useCallback(async () => {
+    // Optional: without them, or an OpenRouter key, the cards go without scores.
+    void api.listModelScores().then(
+      (next) => setScores((last) => sameOr(last, next)),
+      () => {},
+    )
     try {
-      setItems(await api.listModels())
+      const next = await api.listModels()
+      setItems((last) => sameOr(last, next))
       setListError(undefined)
     } catch (error) {
       setListError(error instanceof Error ? error.message : String(error))
     }
   }, [api])
 
+  // Loaded once at mount, so the first open already shows the catalog on the active model.
+  useEffect(() => {
+    void load()
+  }, [load])
+
   // Hidden, not unmounted, while closed (see AppShell); the rows stay too, since hovered ones
   // carry transitions. Each open reloads the catalog behind a cleared search.
   useEffect(() => {
     if (open) {
       void load()
-      // Optional: without them, or an OpenRouter key, the rows and cards go without scores.
-      void api.listModelScores().then(setScores, () => {})
       inputRef.current?.focus()
       return
     }
@@ -107,7 +118,7 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
     setActionError(undefined)
     setConfirmingDeleteKey(undefined)
     setDetailKey(undefined)
-  }, [open, load, api])
+  }, [open, load])
 
   // The list opens on the active model, as a menu opens on its checked item: once on the rows
   // kept from the last open, and again when the fresh catalog lands. Its section's heading leads
@@ -520,6 +531,11 @@ export function ModelDetail({
       ) : null}
     </>
   )
+}
+
+/** The last value when the next has the same content, which React then keeps as rendered. */
+function sameOr<T>(last: T | undefined, next: T): T {
+  return last !== undefined && JSON.stringify(last) === JSON.stringify(next) ? last : next
 }
 
 /**
