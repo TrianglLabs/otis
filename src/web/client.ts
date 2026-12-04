@@ -124,7 +124,28 @@ export class WebClient {
           { query: queries.join("; "), objective },
           options.signal,
         )
-        return { results: exaSearchResults(text), warnings: [] }
+        // One block per page, apart by `---` lines, each with Title, URL, and Published lines and
+        // its highlights after a Highlights line. A block without a URL is left out.
+        const results = text.split(/\n-{3,}\n/).flatMap((block): WebSearchResult[] => {
+          const field = (name: string) => {
+            const value = block.match(new RegExp(`^${name}:[ \\t]*(.*)$`, "m"))?.[1]?.trim()
+            return value && value !== "N/A" ? value : undefined
+          }
+          const url = field("URL")
+          if (!url) return []
+          const title = field("Title")
+          const publishDate = field("Published")
+          const highlights = block.split(/^Highlights:[ \t]*$/m)[1]?.trim()
+          return [
+            {
+              url: validPublicURL(url),
+              ...(title ? { title } : {}),
+              ...(publishDate ? { publishDate } : {}),
+              excerpts: highlights ? [highlights] : [],
+            },
+          ]
+        })
+        return { results, warnings: [] }
       },
       async () => {
         const value = await this.#parallel(
@@ -248,9 +269,8 @@ export class WebClient {
       try {
         return await parallel()
       } catch (fallback) {
-        throw new Error(
-          `${(error as Error).message}\nParallel, tried in its place, failed too: ${(fallback as Error).message}`,
-        )
+        const reasons = [error, fallback].map((failure) => (failure as Error).message)
+        throw new Error(`${reasons[0]}\nParallel, tried in its place, failed too: ${reasons[1]}`)
       }
     }
   }
@@ -319,32 +339,6 @@ function refusal(message: string, options: { limited?: boolean } = {}) {
   return options.limited || /rate[ -]?limit/i.test(message)
     ? new RateLimitError(message)
     : new Error(message)
-}
-
-/**
- * Exa's search answer: one block per page, apart by `---` lines, each with Title, URL, and
- * Published lines and its highlights after a Highlights line. A block without a URL is left out.
- */
-function exaSearchResults(text: string): WebSearchResult[] {
-  return text.split(/\n-{3,}\n/).flatMap((block) => {
-    const field = (name: string) => {
-      const value = block.match(new RegExp(`^${name}:[ \\t]*(.*)$`, "m"))?.[1]?.trim()
-      return value && value !== "N/A" ? value : undefined
-    }
-    const url = field("URL")
-    if (!url) return []
-    const title = field("Title")
-    const publishDate = field("Published")
-    const highlights = block.split(/^Highlights:[ \t]*$/m)[1]?.trim()
-    return [
-      {
-        url: validPublicURL(url),
-        ...(title ? { title } : {}),
-        ...(publishDate ? { publishDate } : {}),
-        excerpts: highlights ? [highlights] : [],
-      },
-    ]
-  })
 }
 
 function mcpURL(value: string, label: string) {

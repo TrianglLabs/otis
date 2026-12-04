@@ -141,7 +141,8 @@ export const LOCAL_MODEL_CARDS: Readonly<Record<string, LocalModelCard>> = {
       "The first open Qwen4 model: a 35B mixture of experts with 3B active per token, 20B of " +
       "n-gram embeddings, image input, and a native 1M context.",
     bestAt: [
-      "Long-horizon agentic work across professional workflows, which Qwen built the release around",
+      "Long-horizon agentic work across professional workflows, which Qwen built the release " +
+        "around",
       "Visual and creative coding: frontend, 3D modeling, and game development",
       "Long contexts, where hybrid linear and sparse attention keep the cache small",
     ],
