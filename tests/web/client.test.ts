@@ -22,30 +22,33 @@ describe("WebClient", () => {
     await expect(client.reachable()).resolves.toBe(false)
   })
 
-  it("searches Exa first, keyless, with the queries joined and nothing of Parallel's", async () => {
+  it("searches Exa first, keyless, with the queries joined and nothing of Parallel's, and reads its highlights or text", async () => {
     const fetchMock = routed({
+      // Exa parts pages with a `---` line between blank ones; a rule inside a page's highlights
+      // has none, so it stays in that page's excerpt.
       exa: () =>
         exaResponse(
           [
-            "Title: Releases · ggml-org/llama.cpp",
-            "URL: https://github.com/ggml-org/llama.cpp/releases/",
-            "Published: N/A",
-            "Author: N/A",
-            "Highlights:",
-            "b12977 adds Qwen4.",
-            "",
-            "Models: Qwen4-35B-A3B.",
-            "---",
-            "Title: Without an address",
-            "Highlights:",
-            "Left out.",
-            "---",
-            "Title: Qwen4 blog",
-            "URL: https://huggingface.co/blog/qwen4",
-            "Published: 2026-12-03",
-            "Highlights:",
-            "Qwen4 is out.",
-          ].join("\n"),
+            [
+              "Title: Releases · ggml-org/llama.cpp",
+              "URL: https://github.com/ggml-org/llama.cpp/releases/",
+              "Published: N/A",
+              "Author: N/A",
+              "Highlights:",
+              "b12977 adds Qwen4.",
+              "---",
+              "Models: Qwen4-35B-A3B.",
+            ],
+            ["Title: Without an address", "Highlights:", "Left out."],
+            [
+              "Title: Qwen4 blog",
+              "URL: https://huggingface.co/blog/qwen4",
+              "Published: 2026-12-03",
+              "Text: Qwen4 is out.",
+            ],
+          ]
+            .map((block) => block.join("\n"))
+            .join("\n\n---\n\n"),
         ),
     })
     const client = new WebClient({ fetch: fetchMock as typeof fetch })
@@ -63,7 +66,7 @@ describe("WebClient", () => {
         {
           url: "https://github.com/ggml-org/llama.cpp/releases/",
           title: "Releases · ggml-org/llama.cpp",
-          excerpts: ["b12977 adds Qwen4.\n\nModels: Qwen4-35B-A3B."],
+          excerpts: ["b12977 adds Qwen4.\n---\nModels: Qwen4-35B-A3B."],
         },
         {
           url: "https://huggingface.co/blog/qwen4",
