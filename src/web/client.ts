@@ -124,9 +124,10 @@ export class WebClient {
           { query: queries.join("; "), objective },
           options.signal,
         )
-        // One block per page, apart by `---` lines, each with Title, URL, and Published lines and
-        // its highlights after a Highlights line. A block without a URL is left out.
-        const results = text.split(/\n-{3,}\n/).flatMap((block): WebSearchResult[] => {
+        // One block per page, apart by a `---` line between blank ones (a rule inside a page's text
+        // has none), each with Title, URL, and Published lines and its content after a Highlights
+        // line, or a Text line when Exa returns the page's text. A block without a URL is left out.
+        const results = text.split(/\n\n---\n\n/).flatMap((block): WebSearchResult[] => {
           const field = (name: string) => {
             const value = block.match(new RegExp(`^${name}:[ \\t]*(.*)$`, "m"))?.[1]?.trim()
             return value && value !== "N/A" ? value : undefined
@@ -135,13 +136,13 @@ export class WebClient {
           if (!url) return []
           const title = field("Title")
           const publishDate = field("Published")
-          const highlights = block.split(/^Highlights:[ \t]*$/m)[1]?.trim()
+          const content = block.match(/^(?:Highlights|Text):[ \t]*\n?([\s\S]*)$/m)?.[1]?.trim()
           return [
             {
               url: validPublicURL(url),
               ...(title ? { title } : {}),
               ...(publishDate ? { publishDate } : {}),
-              excerpts: highlights ? [highlights] : [],
+              excerpts: content ? [content] : [],
             },
           ]
         })
