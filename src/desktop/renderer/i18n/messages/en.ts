@@ -188,7 +188,7 @@ export const en = {
   "settings.hubAdded": "Added",
   "settings.hubNoTools": "This model's chat template takes no tools, so it cannot use Otis' tools.",
   "settings.hubNote":
-    "Models come straight from their Hugging Face repository, pinned to its current version, and every download is checked against the repository's checksums. Added models appear in the model picker, which downloads them. How well a model uses tools is up to the model. Fit labels in the lists are estimates; opening a repository sizes each file exactly.",
+    "Models come straight from their Hugging Face repository, pinned to its current version, and every download is checked against the repository's checksums. Added models appear in the model picker, which downloads them. How well a model uses tools is up to the model. What the lists say about fit is an estimate; opening a repository sizes each file exactly.",
   "settings.library": "Library",
   "settings.discover": "Discover",
   "settings.hubPublishers": "Publishers",
