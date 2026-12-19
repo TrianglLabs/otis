@@ -240,11 +240,9 @@ export function llamaRuntimeRuns(
 }
 
 export function llamaCppAsset(target: LlamaBinaryTarget, release?: LlamaCppRelease) {
-  if (target.backend === "cuda") {
-    if (target.platform === "darwin" || !supportsLlamaCppTarget(target) || !target.cudaVersion)
-      throw new Error("CUDA requires a compatible Linux or Windows target.")
-  } else if (!supportsLlamaCppTarget(target))
-    throw new Error(unsupportedLlamaCppTargetMessage(target))
+  if (!supportsLlamaCppTarget(target)) throw new Error(unsupportedLlamaCppTargetMessage(target))
+  if (target.backend === "cuda" && (target.platform === "darwin" || !target.cudaVersion))
+    throw new Error("CUDA requires a compatible Linux or Windows target.")
   const asset =
     updateAsset(target, release) ?? releaseAsset(pinnedTag(target), LLAMA_CPP_ASSETS, target)
   if (!asset) throw new Error(`No llama.cpp asset is pinned for ${target.platform}/${target.arch}.`)

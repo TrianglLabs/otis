@@ -186,6 +186,7 @@ export const zhCN: Messages = {
   "settings.hubNeeds": "需要 {{memory}}，超出这台电脑的容量",
   "settings.hubGet": "下载",
   "settings.hubDownloaded": "已下载",
+  "settings.hubUpdate": "更新",
   "settings.hubCancel": "取消下载 {{name}}",
   "settings.hubNoTools": "此模型的聊天模板不接受工具，因此无法使用 Otis 的工具。",
   "settings.hubNote":
@@ -197,6 +198,7 @@ export const zhCN: Messages = {
   "settings.hubTrending": "热门",
   "settings.hubLarge": "对这台电脑来说太大",
   "settings.hubRemove": "移除 {{name}}",
+  "settings.hubUpdateName": "更新 {{name}}",
   "settings.llamaCurrent": "已是最新",
   "settings.llamaAvailable": "有可用更新",
   "settings.llamaTested": "已随此版本 Otis 测试",

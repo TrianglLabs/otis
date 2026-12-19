@@ -52,7 +52,7 @@ export type LocalFitEstimate = "fits" | "offload" | "large"
 
 /**
  * Roughly how a model of `parameters` runs here at a typical 4-bit quantization: resident on the
- * GPU, partly on the CPU, or not at all. Its context cache and compute buffers take about a sixth
+ * GPU, partly on the CPU, or not at all. Its context cache and compute buffers take about 15%
  * more than its weights at a working context; the repository's files size it exactly.
  */
 export function estimateLocalFit(parameters: number, hardware: HardwareProbe): LocalFitEstimate {

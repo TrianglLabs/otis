@@ -956,6 +956,7 @@ describe("AppShell settings navigation", () => {
       contextLength: 131_072,
       memoryBytes: 9 * 1024 ** 3,
       downloaded: false,
+      update: false,
       recommended: false,
       ...fit,
     })
@@ -982,6 +983,7 @@ describe("AppShell settings navigation", () => {
     }))
     const searchHuggingFace = vi.fn(async () => [ornith])
     let downloaded = false
+    let update = false
     const getHuggingFaceModel = vi.fn(async (repo: string) => ({
       repo,
       displayName: "Ornith-9B",
@@ -989,13 +991,13 @@ describe("AppShell settings navigation", () => {
       supportsImageInput: true,
       templateTakesTools: false,
       quants: [
-        quant("Q4_K_M", { recommended: true, downloaded }),
+        quant("Q4_K_M", { recommended: true, downloaded, update }),
         quant("Q8_0", { cpuOffload: true, contextLength: 32_768, memoryBytes: 14 * 1024 ** 3 }),
         quant("BF16", { fits: false, memoryBytes: 40 * 1024 ** 3 }),
       ],
     }))
     const addLocalModel = vi.fn(async () => ({ ok: true as const }))
-    const deleteLocalModel = vi.fn(async () => ({ ok: true as const }))
+    const cancelModelDownload = vi.fn(async () => {})
     let emit!: (event: DesktopEvent) => void
     await renderApp(
       fakeApi({
@@ -1003,7 +1005,7 @@ describe("AppShell settings navigation", () => {
         searchHuggingFace,
         getHuggingFaceModel,
         addLocalModel,
-        deleteLocalModel,
+        cancelModelDownload,
         subscribe: vi.fn((listener) => {
           emit = listener
           return () => {}
@@ -1074,7 +1076,7 @@ describe("AppShell settings navigation", () => {
     downloading(2, { kind: "progress", label: "Downloading 42%", percent: 42 })
     expect(page.getByText("Downloading 42%")).toBeTruthy()
     fireEvent.click(page.getByRole("button", { name: "Cancel downloading Q4_K_M" }))
-    expect(deleteLocalModel).toHaveBeenCalledWith("hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M")
+    expect(cancelModelDownload).toHaveBeenCalledWith("hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M")
 
     // One that failed says why, and can be tried again.
     downloading(3, { kind: "error", label: "Hugging Face answered 503" })
@@ -1085,7 +1087,16 @@ describe("AppShell settings navigation", () => {
     downloading(4, { kind: "progress", label: "Verifying 99%", percent: 99 })
     downloaded = true
     downloading(5)
-    expect(await page.findByRole("button", { name: "Downloaded" })).toBeTruthy()
+    const done = await page.findByRole("button", { name: "Downloaded" })
+    expect(done.hasAttribute("disabled")).toBe(true)
+
+    // Files the repository has changed since can be downloaded again.
+    update = true
+    fireEvent.click(page.getByRole("button", { name: "Back" }))
+    const again = within(await page.findByRole("tabpanel", { name: "ggml-org" }))
+    fireEvent.click(await again.findByRole("button", { name: /Ornith-9B/ }))
+    fireEvent.click(await page.findByRole("button", { name: "Update" }))
+    await waitFor(() => expect(addLocalModel).toHaveBeenCalledTimes(2))
   })
 
   it("moves llama.cpp to a newer build from Inference", async () => {
@@ -1127,7 +1138,7 @@ describe("AppShell settings navigation", () => {
     await waitFor(() => expect(setLlamaCppBuild).toHaveBeenCalledWith("tested"))
   })
 
-  it("marks a model added from Hugging Face in the library and removes it", async () => {
+  it("marks, updates, and removes a model added from Hugging Face in Library", async () => {
     const added = {
       kind: "model" as const,
       provider: "local" as const,
@@ -1151,12 +1162,25 @@ describe("AppShell settings navigation", () => {
       .mockResolvedValueOnce({ local: [added] })
       .mockResolvedValue({ local: [] })
     const deleteLocalModel = vi.fn(async () => ({ ok: true as const }))
-    await renderApp(fakeApi({ listModelCatalogs, deleteLocalModel }))
+    const addLocalModel = vi.fn(async () => ({
+      ok: false as const,
+      reason: "The repository no longer publishes that quantization.",
+    }))
+    const checkLocalModelUpdates = vi.fn(async () => [added.id])
+    await renderApp(
+      fakeApi({ listModelCatalogs, deleteLocalModel, addLocalModel, checkLocalModelUpdates }),
+    )
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
     fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
     const page = within(screen.getByRole("tabpanel", { name: "Models" }))
     fireEvent.click(await page.findByRole("tab", { name: "Local" }))
     expect(await page.findByText("Hugging Face")).toBeTruthy()
+
+    // Hugging Face is asked whether its files changed; an update that cannot happen says why.
+    fireEvent.click(await page.findByRole("button", { name: "Update Ornith-9B" }))
+    await waitFor(() => expect(addLocalModel).toHaveBeenCalledWith(added.id))
+    expect(await page.findByText(/no longer publishes that quantization/)).toBeTruthy()
+
     fireEvent.click(page.getByRole("button", { name: "Remove Ornith-9B" }))
     await waitFor(() => expect(deleteLocalModel).toHaveBeenCalledWith(added.id))
     await waitFor(() => expect(page.queryByText("Ornith-9B")).toBeNull())

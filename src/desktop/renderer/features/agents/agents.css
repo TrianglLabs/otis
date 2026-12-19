@@ -1,5 +1,5 @@
-/* The shared workspace rail and subagent trace overlay. Rows clone the session-row anatomy; the overlay reuses
-   the shared backdrop and enter animation from components.css. */
+/* The shared workspace rail and subagent trace overlay. Rows clone the session-row anatomy; the
+   overlay reuses the shared backdrop and enter animation from components.css. */
 
 /* A sheet inset from the window's edges, so the conversation and the work beside it read as two
    surfaces rather than one split page. Its header spans the rest of the window header's height, so

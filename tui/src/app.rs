@@ -140,6 +140,7 @@ enum Reply {
     Hub,
     /// A repository's quantizations, each sized for this computer.
     Quants,
+    /// A quantization was added, or updated, and its download started.
     Added,
     /// The llama.cpp build local models run on, and the newest one.
     Llama,
@@ -434,7 +435,7 @@ impl App {
                         self.exited = Some(format!("Otis could not start: {reason}"));
                         self.done = true;
                     }
-                    (Err(reason), reply @ Reply::Prompt { .. }) => {
+                    (Err(reason), reply @ (Reply::Prompt { .. } | Reply::LlamaChanged)) => {
                         self.reply(reply, json!({ "accepted": false, "reason": reason }))
                     }
                     (
@@ -478,12 +479,7 @@ impl App {
                 self.state.load(value);
                 self.after_change(false, None);
             }
-            Reply::Op
-            | Reply::Select
-            | Reply::Connected
-            | Reply::Deleted
-            | Reply::Added
-            | Reply::LlamaChanged
+            Reply::Op | Reply::Select | Reply::Connected | Reply::Deleted | Reply::Added
                 if accepted == Some(false) =>
             {
                 if !QUIET_REASONS.contains(&reason.as_str()) {
@@ -719,10 +715,24 @@ impl App {
                 }
                 let row = |repo: Repo| {
                     let mut detail: Vec<String> = Vec::new();
-                    detail.extend(repo.parameters.map(parameters));
+                    // As model names write it, like the desktop: 35B, 1.5B, 350M.
+                    detail.extend(repo.parameters.map(|count| {
+                        if count < 1e9 {
+                            format!("{}M", (count / 1e6).round())
+                        } else {
+                            format!("{}B", format!("{:.1}", count / 1e9).trim_end_matches(".0"))
+                        }
+                    }));
                     detail.extend(repo.context_length.map(context_window));
                     detail.push(if repo.supports_image_input { "Vision" } else { "Text" }.into());
-                    detail.push(format!("{} downloads", compact(repo.downloads)));
+                    // As Hugging Face counts them: 310, 48.2K, 1.3M.
+                    let (count, unit) = match repo.downloads {
+                        n if n >= 1_000_000 => (n as f64 / 1e6, "M"),
+                        n if n >= 1_000 => (n as f64 / 1e3, "K"),
+                        n => (n as f64, ""),
+                    };
+                    let count = format!("{count:.1}");
+                    detail.push(format!("{}{unit} downloads", count.trim_end_matches(".0")));
                     // A fit goes unsaid, as on the desktop.
                     match repo.fit.as_deref() {
                         Some("offload") => detail.push("Runs partly on the CPU".into()),
@@ -737,20 +747,22 @@ impl App {
                     }
                 };
                 let rows: Vec<Row> = if value.is_array() {
-                    let repos: Vec<Repo> = serde_json::from_value(value).unwrap_or_default();
+                    let repos: Vec<Repo> = serde_json::from_value(value).expect("repositories");
                     repos.into_iter().map(row).collect()
                 } else {
-                    let Ok(Discovery { recommended, trending }) = serde_json::from_value(value)
-                    else {
-                        return;
-                    };
+                    let Discovery { recommended, trending } =
+                        serde_json::from_value(value).expect("a discovery");
                     // A recommended repository is not listed again under trending.
-                    let picked: Vec<String> = recommended.iter().map(|r| r.id.clone()).collect();
+                    let trending: Vec<Row> = trending
+                        .into_iter()
+                        .filter(|r| !recommended.iter().any(|p| p.id == r.id))
+                        .map(row)
+                        .collect();
                     let mut rows =
                         vec![Row::header("recommended", "Recommended for this computer")];
                     rows.extend(recommended.into_iter().map(row));
                     rows.push(Row::header("trending", "Trending on Hugging Face"));
-                    rows.extend(trending.into_iter().filter(|r| !picked.contains(&r.id)).map(row));
+                    rows.extend(trending);
                     rows
                 };
                 if let Some(picker) = self.open_picker(PickerKind::Hub) {
@@ -772,6 +784,7 @@ impl App {
                     context_length: u64,
                     memory_bytes: f64,
                     downloaded: bool,
+                    update: bool,
                     recommended: bool,
                 }
                 #[derive(Deserialize)]
@@ -784,7 +797,8 @@ impl App {
                     template_takes_tools: Option<bool>,
                     quants: Vec<Quant>,
                 }
-                let Ok(view) = serde_json::from_value::<View>(value) else { return };
+                let view: View =
+                    serde_json::from_value(value).expect("a repository's quantizations");
                 let mut about = vec![
                     view.display_name,
                     format!("{} context", context_window(view.context_length)),
@@ -799,22 +813,25 @@ impl App {
                 let mut rows = vec![Row::header(&view.repo, &about.join(" · "))];
                 rows.extend(view.quants.into_iter().map(|q| {
                     let memory = gigabytes(q.memory_bytes);
-                    let fit = match (q.fits, q.cpu_offload) {
-                        (false, _) => format!("needs {memory}, more than this computer has"),
-                        (true, offload) => format!(
+                    let fit = if !q.fits {
+                        format!("needs {memory}, more than this computer has")
+                    } else {
+                        format!(
                             "runs at {} context in {memory}{}",
                             context_window(q.context_length),
-                            if offload { ", partly on the CPU" } else { "" }
-                        ),
+                            if q.cpu_offload { ", partly on the CPU" } else { "" }
+                        )
                     };
                     let download = format!("{} download", gigabytes(q.size_bytes));
                     let best = if q.recommended { "Best fit · " } else { "" };
+                    let update = if q.update { "Update available · " } else { "" };
                     Row {
                         key: q.id,
                         label: q.quant,
-                        detail: format!("{best}{download} · {fit}"),
+                        detail: format!("{update}{best}{download} · {fit}"),
                         active: q.downloaded,
-                        disabled: !q.fits,
+                        // As the desktop's Downloaded: nothing to get until the files change.
+                        disabled: !q.fits || (q.downloaded && !q.update),
                         ..Row::default()
                     }
                 }));
@@ -824,9 +841,12 @@ impl App {
                     picker.selected = best;
                 }
             }
+            // Only the quantizations it came from close; the user may have moved on meanwhile.
             Reply::Added => {
-                self.overlay = None;
-                self.tell("Downloading; the footer shows how far. Then it is in /model.", false);
+                if self.open_picker(PickerKind::Quants).is_some() {
+                    self.overlay = None;
+                }
+                self.tell("Downloading; the footer shows how far.", false);
             }
             Reply::Llama => {
                 #[derive(Deserialize)]
@@ -837,7 +857,7 @@ impl App {
                     latest: Option<String>,
                     auto_update: bool,
                 }
-                let Ok(llama) = serde_json::from_value::<Llama>(value) else { return };
+                let llama: Llama = serde_json::from_value(value).expect("the llama.cpp builds");
                 let number = |tag: &str| tag[1..].parse::<u64>().unwrap_or(0);
                 let row = |key: &str, label: String, detail: &str| Row {
                     key: key.into(),
@@ -869,17 +889,22 @@ impl App {
                 });
                 if let Some(picker) = self.open_picker(PickerKind::Llama) {
                     // The row chosen stays, unless the change took it away.
-                    let enabled = |key: &String| rows.iter().any(|r| &r.key == key && !r.disabled);
-                    let kept = picker.selected.take().filter(enabled);
-                    picker.selected = kept.or(rows.get(1).map(|r| r.key.clone()));
+                    picker.selected = picker
+                        .selected
+                        .take()
+                        .filter(|key| rows.iter().any(|r| &r.key == key && !r.disabled))
+                        .or_else(|| rows.get(1).map(|r| r.key.clone()));
                     picker.rows = rows;
                     picker.loading = false;
                 }
             }
+            // Refused or done, the builds are listed again, which ends the picker's wait.
             Reply::LlamaChanged => {
                 self.notice = None;
-                if let Some(picker) = self.open_picker(PickerKind::Llama) {
-                    picker.loading = true;
+                if accepted == Some(false) && !QUIET_REASONS.contains(&reason.as_str()) {
+                    self.tell(reason, true);
+                }
+                if self.open_picker(PickerKind::Llama).is_some() {
                     self.call("getLlamaCpp", vec![], Reply::Llama);
                 }
             }
@@ -1290,20 +1315,26 @@ impl App {
                             Reply::Trace(row.label),
                         );
                     }
-                    PickerKind::Hub => {
-                        let (kind, title) = (PickerKind::Quants, "Choose a quantization");
-                        let (method, args) = ("getHuggingFaceModel", vec![json!(row.key)]);
-                        self.open_loading(kind, title, method, args, Reply::Quants);
-                    }
+                    PickerKind::Hub => self.open_loading(
+                        PickerKind::Quants,
+                        "Choose a quantization",
+                        "getHuggingFaceModel",
+                        vec![json!(row.key)],
+                        Reply::Quants,
+                    ),
                     PickerKind::Quants => {
                         self.tell(format!("Getting {}…", row.label), false);
                         self.call("addLocalModel", vec![json!(row.key)], Reply::Added);
                     }
-                    // A build is downloaded and checked before it replaces the running one.
+                    // One change at a time: the builds relist when it lands.
                     PickerKind::Llama => {
+                        if picker.loading {
+                            return;
+                        }
                         picker.loading = true;
                         let (method, value) = match row.key.as_str() {
                             "auto" => ("setLlamaCppAutoUpdate", json!(!row.active)),
+                            // Downloaded and checked before it replaces the running one.
                             build => {
                                 self.tell("Installing llama.cpp…", false);
                                 ("setLlamaCppBuild", json!(build))
@@ -1866,18 +1897,20 @@ impl App {
             (None, _) => {}
         }
         if let Some(load) = &status.model_load {
-            let percent = load.status.percent.map(|p| format!(" {p:.0}%")).unwrap_or_default();
+            // The label carries the percent, as "Downloading 42%".
             let color = if load.status.kind == "error" { theme.pink } else { theme.accent_ink };
-            left.push(Span::styled(
-                format!(" · {}{percent}", load.status.label),
-                Style::new().fg(color),
-            ));
+            left.push(Span::styled(format!(" · {}", load.status.label), Style::new().fg(color)));
         } else if let Some(error) = &status.model_error {
             left.push(Span::styled(format!(" · {error}"), Style::new().fg(theme.pink)));
         }
-        for download in status.model_downloads.values() {
+        // Named, as `Ornith-9B Q4_K_M`, since the model beside them is another.
+        for (id, download) in &status.model_downloads {
+            let name = id.rsplit('/').next().unwrap_or(id).replace("-GGUF:", " ");
             let color = if download.kind == "error" { theme.pink } else { theme.accent_ink };
-            left.push(Span::styled(format!(" · {}", download.label), Style::new().fg(color)));
+            left.push(Span::styled(
+                format!(" · {name}: {}", download.label),
+                Style::new().fg(color),
+            ));
         }
         if status.needs_workspace {
             left.push(Span::styled(
@@ -2020,13 +2053,8 @@ impl App {
                     ("⌃X again to delete".to_string(), theme.pink)
                 }
                 Some(load) => {
-                    let percent =
-                        load.status.percent.map(|p| format!(" {p:.0}%")).unwrap_or_default();
                     let error = load.status.kind == "error";
-                    (
-                        format!("{}{percent}", load.status.label),
-                        if error { theme.pink } else { theme.accent_ink },
-                    )
+                    (load.status.label.clone(), if error { theme.pink } else { theme.accent_ink })
                 }
                 None => (row.detail.clone(), theme.dim),
             };
@@ -2402,24 +2430,6 @@ fn gigabytes(bytes: f64) -> String {
     format!("{} GB", figure.trim_end_matches(".0"))
 }
 
-/// A parameter count as model names write it, like the desktop's `formatParameters`: 35B, 350M.
-fn parameters(count: f64) -> String {
-    if count < 1e9 {
-        return format!("{}M", (count / 1e6).round());
-    }
-    format!("{}B", format!("{:.1}", count / 1e9).trim_end_matches(".0"))
-}
-
-/// A count the way Hugging Face shows downloads: 48.2K, 1.3M.
-fn compact(count: u64) -> String {
-    let (value, unit) = match count {
-        n if n >= 1_000_000 => (n as f64 / 1_000_000.0, "M"),
-        n if n >= 1_000 => (n as f64 / 1_000.0, "K"),
-        n => return n.to_string(),
-    };
-    format!("{}{unit}", format!("{value:.1}").trim_end_matches(".0"))
-}
-
 /// A context window as the desktop's `formatContextWindow` writes it.
 fn context_window(tokens: u64) -> String {
     match tokens {
@@ -2537,17 +2547,10 @@ mod tests {
     }
 
     #[test]
-    fn writes_sizes_and_counts_like_the_desktop() {
+    fn writes_sizes_like_the_desktop() {
         assert_eq!(gigabytes(9.0 * 1_073_741_824.0), "9 GB");
         assert_eq!(gigabytes(5.46 * 1_073_741_824.0), "5.5 GB");
         assert_eq!(gigabytes(40.4 * 1_073_741_824.0), "40 GB");
-        assert_eq!(compact(310), "310");
-        assert_eq!(compact(48_200), "48.2K");
-        assert_eq!(compact(2_000), "2K");
-        assert_eq!(compact(1_340_000), "1.3M");
-        assert_eq!(parameters(35e9), "35B");
-        assert_eq!(parameters(1.5e9), "1.5B");
-        assert_eq!(parameters(350e6), "350M");
     }
 
     #[test]

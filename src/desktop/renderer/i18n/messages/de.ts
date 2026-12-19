@@ -189,6 +189,7 @@ export const de: Messages = {
   "settings.hubNeeds": "braucht {{memory}}, mehr als dieser Computer hat",
   "settings.hubGet": "Herunterladen",
   "settings.hubDownloaded": "Heruntergeladen",
+  "settings.hubUpdate": "Aktualisieren",
   "settings.hubCancel": "Download von {{name}} abbrechen",
   "settings.hubNoTools":
     "Die Chatvorlage dieses Modells nimmt keine Tools an, daher kann es die Tools von Otis nicht nutzen.",
@@ -201,6 +202,7 @@ export const de: Messages = {
   "settings.hubTrending": "Im Trend",
   "settings.hubLarge": "Zu groß für diesen Computer",
   "settings.hubRemove": "{{name}} entfernen",
+  "settings.hubUpdateName": "{{name}} aktualisieren",
   "settings.llamaCurrent": "Aktuell",
   "settings.llamaAvailable": "Update verfügbar",
   "settings.llamaTested": "Mit dieser Otis-Version getestet",

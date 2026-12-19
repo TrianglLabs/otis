@@ -673,6 +673,31 @@ describe("local GGUF cache", () => {
     await expect(stat(paths[0])).rejects.toMatchObject({ code: "ENOENT" })
     await expect(stat(paths[1])).rejects.toMatchObject({ code: "ENOENT" })
   })
+
+  it("replaces no shard of a split GGUF until every new one is verified", async () => {
+    const old = [new Uint8Array([1, 2]), new Uint8Array([3, 4, 5])]
+    const directory = await tempDir()
+    await ensureLocalGguf(splitModel(old), {
+      dataDirectory: directory,
+      fetch: (async (input: RequestInfo | URL) =>
+        new Response(Buffer.from(old[String(input).includes("model-1-") ? 0 : 1]))) as typeof fetch,
+    })
+    // The repository changes both shards; the second fails for good.
+    const next = [new Uint8Array([6, 7]), new Uint8Array([8, 9, 10])]
+    const update = splitModel(next)
+    await expect(
+      ensureLocalGguf(update, {
+        dataDirectory: directory,
+        fetch: (async (input: RequestInfo | URL) =>
+          String(input).includes("model-1-")
+            ? new Response(Buffer.from(next[0]))
+            : new Response("gone", { status: 404 })) as typeof fetch,
+      }),
+    ).rejects.toThrow()
+    const paths = localGgufPaths(update, directory)
+    await expect(readFile(paths[0])).resolves.toEqual(Buffer.from(old[0]))
+    await expect(readFile(paths[1])).resolves.toEqual(Buffer.from(old[1]))
+  })
 })
 
 async function tempDir() {

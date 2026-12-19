@@ -191,6 +191,7 @@ export const es: Messages = {
   "settings.hubNeeds": "necesita {{memory}}, más de lo que tiene este equipo",
   "settings.hubGet": "Descargar",
   "settings.hubDownloaded": "Descargado",
+  "settings.hubUpdate": "Actualizar",
   "settings.hubCancel": "Cancelar la descarga de {{name}}",
   "settings.hubNoTools":
     "La plantilla de chat de este modelo no admite herramientas, así que no puede usar las de Otis.",
@@ -203,6 +204,7 @@ export const es: Messages = {
   "settings.hubTrending": "Tendencias",
   "settings.hubLarge": "Demasiado grande para este equipo",
   "settings.hubRemove": "Quitar {{name}}",
+  "settings.hubUpdateName": "Actualizar {{name}}",
   "settings.llamaCurrent": "Al día",
   "settings.llamaAvailable": "Actualización disponible",
   "settings.llamaTested": "Probada con esta versión de Otis",

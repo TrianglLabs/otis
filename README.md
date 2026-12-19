@@ -263,7 +263,8 @@ Vulkan. See [managed local inference](docs/local-inference.md).
 run on this computer and use tools, lists what is trending, and searches Hugging Face. A repository that likely would
 not fit says so, and opening one sizes every quantization exactly before anything downloads: the context it
 would run at and the memory it takes, whether it spills onto the CPU, or that it does not fit. Downloads are
-pinned to the repository's commit and checksums and appear in the picker beside the curated ones. Otis runs the
+pinned to the repository's commit and checksums and appear in the picker beside the curated ones; when the
+repository later changes a downloaded model's files, Library offers the update. Otis runs the
 llama.cpp build it was tested with; when a new model needs a newer one, Settings → Inference moves to the newest
 upstream build, verified against GitHub's checksum, or back, and can keep llama.cpp up to date on its own.
 

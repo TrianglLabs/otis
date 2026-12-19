@@ -50,12 +50,14 @@ const mocks = vi.hoisted(() => ({
   reachable: vi.fn<() => Promise<boolean>>(async () => true),
   pickerItems: vi.fn<() => Promise<unknown[]>>(async () => []),
   hubModel: vi.fn<(repo: string) => Promise<HubModel>>(),
+  hubCommit: vi.fn<(repo: string) => Promise<string>>(),
   searchHubModels: vi.fn<(filter: { query?: string; author?: string }) => Promise<HubRepo[]>>(),
   hardware: undefined as HardwareProbe | undefined,
 }))
 vi.mock("../../src/inference/huggingface.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/inference/huggingface.js")>()),
   hubModel: mocks.hubModel,
+  hubCommit: mocks.hubCommit,
   searchHubModels: mocks.searchHubModels,
 }))
 // A test that sets `mocks.hardware` sizes models for that computer instead of this one.
@@ -1801,23 +1803,72 @@ describe("Application model transactions", () => {
         }),
       )
 
-      // The retry is cancelled: it stops, and the model goes with its partial files.
+      // The retry is cancelled: it stops, and the model goes with its partial files, sparing
+      // any another model shares.
       let signal: AbortSignal | undefined
-      mocks.ensureGguf.mockImplementationOnce(
-        (_spec, options) =>
-          new Promise((_, reject) => {
-            signal = options?.signal
-            signal?.addEventListener("abort", () => reject(new Error("aborted")))
-          }),
-      )
+      const stoppable = (_spec: LocalModelSpec, options?: { signal?: AbortSignal }) =>
+        new Promise<string>((_, reject) => {
+          signal = options?.signal
+          signal?.addEventListener("abort", () => reject(new Error("aborted")))
+        })
+      mocks.ensureGguf.mockImplementationOnce(stoppable)
       await app.addLocalModel(q4)
       expect(app.status().modelDownloads[q4]).toMatchObject({ kind: "progress", percent: 0 })
       mocks.deleteGguf.mockClear()
-      await app.deleteLocalModel(q4)
+      await app.cancelModelDownload(q4)
       expect(signal?.aborted).toBe(true)
-      expect(mocks.deleteGguf).toHaveBeenCalledWith(model.quants[0])
+      expect(mocks.deleteGguf).toHaveBeenCalledWith(model.quants[0], undefined, [model.quants[1]])
       expect(app.status().modelDownloads).toEqual({})
       expect(app.models.added).toEqual([model.quants[1]])
+
+      // The repository changes Q8_0's file. Its update downloads the new pin while the old one
+      // still serves, and takes the new one only once it is complete.
+      const file = model.quants[1].ggufFiles[0]
+      const moved = {
+        ...model.quants[1],
+        ggufRevision: "dec0de",
+        ggufFiles: [{ ...file, sha256: "b".repeat(64) }] as LocalModelSpec["ggufFiles"],
+      }
+      mocks.hubModel.mockResolvedValue({ ...model, quants: [model.quants[0], moved] })
+      mocks.hubCommit.mockResolvedValue("dec0de")
+      mocks.ggufDownloaded.mockImplementation(async (spec) => spec === model.quants[1])
+      expect(await app.localModelUpdates()).toEqual([q8])
+      expect((await app.huggingFaceModel("unsloth/Ornith-9B-GGUF")).quants[1]).toMatchObject({
+        downloaded: true,
+        update: true,
+      })
+      mocks.ensureGguf.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => {
+          finish = resolve
+        })
+        return ""
+      })
+      await app.addLocalModel(q8)
+      expect(mocks.ensureGguf).toHaveBeenLastCalledWith(moved, expect.anything())
+      expect(app.models.added).toEqual([model.quants[1]])
+      // Hugging Face is not asked about a model while it downloads.
+      expect(await app.localModelUpdates()).toEqual([])
+      finish()
+      await vi.waitFor(() => expect(app.models.added).toEqual([moved]))
+      expect((await loadLocalSettings()).addedModels).toEqual([moved])
+
+      // A repository at the pinned commit costs one request, and nothing to update.
+      mocks.ggufDownloaded.mockImplementation(async () => true)
+      mocks.hubModel.mockClear()
+      expect(await app.localModelUpdates()).toEqual([])
+      expect(mocks.hubModel).not.toHaveBeenCalled()
+
+      // A stopped update keeps the model as it was, its files untouched.
+      const newer = { ...moved, ggufRevision: "f00d" }
+      newer.ggufFiles = [{ ...file, sha256: "c".repeat(64) }]
+      mocks.hubModel.mockResolvedValue({ ...model, quants: [newer] })
+      mocks.ensureGguf.mockImplementationOnce(stoppable)
+      await app.addLocalModel(q8)
+      mocks.deleteGguf.mockClear()
+      await app.cancelModelDownload(q8)
+      expect(mocks.deleteGguf).not.toHaveBeenCalled()
+      expect(app.models.added).toEqual([moved])
+      mocks.ggufDownloaded.mockImplementation(async () => false)
 
       // Never downloaded, deleting it still takes it off the list.
       mocks.listDownloaded.mockResolvedValue([])

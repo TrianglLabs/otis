@@ -190,6 +190,7 @@ export const ptBR: Messages = {
   "settings.hubNeeds": "precisa de {{memory}}, mais do que este computador tem",
   "settings.hubGet": "Baixar",
   "settings.hubDownloaded": "Baixado",
+  "settings.hubUpdate": "Atualizar",
   "settings.hubCancel": "Cancelar o download de {{name}}",
   "settings.hubNoTools":
     "O template de chat deste modelo não aceita ferramentas, então ele não pode usar as ferramentas do Otis.",
@@ -202,6 +203,7 @@ export const ptBR: Messages = {
   "settings.hubTrending": "Em alta",
   "settings.hubLarge": "Grande demais para este computador",
   "settings.hubRemove": "Remover {{name}}",
+  "settings.hubUpdateName": "Atualizar {{name}}",
   "settings.llamaCurrent": "Atualizado",
   "settings.llamaAvailable": "Atualização disponível",
   "settings.llamaTested": "Testada com esta versão do Otis",

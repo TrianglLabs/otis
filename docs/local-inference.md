@@ -200,8 +200,8 @@ Face. Recommendations come from what ggml-org (llama.cpp's own) and Unsloth are 
 model, none the curated list already holds, each likely to run here and with a chat template that
 takes tools. A listed repository that would run only partly on the CPU says so, and one too large for this computer
 is dimmed: an estimate from its parameter count (the size its name states, else Hugging Face's count) at a typical
-4-bit quantization, about a sixth more for the context cache and buffers. The publishers above also filter a search. `/hub` alone shows the same lists;
-`/hub <search or link>` searches.
+4-bit quantization, about 15% more for the context cache and buffers. The publishers above also filter a search.
+`/hub` alone shows the same lists; `/hub <search or link>` searches.
 
 Open a repository to see each quantization it publishes, sized exactly for this computer before anything downloads:
 
@@ -217,9 +217,23 @@ models, described below; a sliding window whose layers the header does not name 
 Downloading a quantization pins it to the repository's current commit and each file's SHA-256 as Hugging Face lists
 it, then downloads and verifies it in the background. Its progress shows on its row in Discover and Library, and in
 the terminal's footer; stopping it removes the partial files. Once verified it appears in the model picker like a
-curated model. Downloading it again moves it to the repository's newest commit. Repository files live under
-`models/huggingface/<owner>/<name>`. Deleting a downloaded model removes its files and takes it off the list. A
-gated or private repository needs `HF_TOKEN` (or `HUGGING_FACE_HUB_TOKEN`) set to a token that can read it.
+curated model. Repository files live under `models/huggingface/<owner>/<name>`. Deleting a downloaded model removes
+its files, except those another added model shares, and takes it off the list. A gated or private repository needs
+`HF_TOKEN` (or `HUGGING_FACE_HUB_TOKEN`) set to a token that can read it.
+
+### Update a model from Hugging Face
+
+A repository can replace a quantization's files after it was downloaded, as converters do when they fix a chat
+template or a tokenizer. Library asks Hugging Face each time it opens: one small request per repository for its
+current commit, and when that has moved, the repository read again as opening it reads it. A model whose files
+changed shows **Update** there, and its row in Discover reads **Update** instead of Downloaded; in the terminal,
+`/hub` marks it "Update available", and choosing it downloads the update. A commit that changes other files offers
+nothing.
+
+The update downloads beside the old files, which keep serving until every new file is verified; only then do they
+replace the old ones and the model move to the new commit. Stopping an update keeps the model as it was. A model
+already loaded switches to the new files the next time it loads; on Windows, which cannot replace a file in use,
+switch to another model first. Choosing a model in the picker while its update downloads waits for the download.
 
 Models from Hugging Face are the user's choice: Otis does not vet them, and whether one calls tools well is up to
 the model. When a repository's chat template takes no tools, Otis says so before it downloads.
@@ -262,8 +276,8 @@ the active session's context meter and compaction behavior.
 
 When at least one GGUF is cached, delete it from the model catalog: open the catalog from the composer's model chip
 in the desktop app, or press Ctrl+X twice on its row in the terminal's `/model`. An added Hugging Face model can be
-deleted the same way before it downloads, or removed from Settings → Models → Library. Otis only deletes files from its own
-model cache.
+removed from Settings → Models → Library, and one still downloading is stopped from its row. Otis only deletes files
+from its own model cache.
 
 - Deleting an inactive model does not interrupt the active server.
 - Deleting the active model stops `llama-server` and clears the selection.

@@ -10,6 +10,7 @@ import {
   Compass,
   Copy,
   Cpu,
+  Download,
   Eye,
   EyeOff,
   FileText,
@@ -101,7 +102,6 @@ import { TextField } from "../../components/TextField.js"
 import {
   formatContextWindow,
   formatMemory,
-  formatParameters,
   formatTokenCount,
   formatUsd,
   usageBreakdown,
@@ -1098,8 +1098,9 @@ function LocalServerRow({
  * Every keyed hosted provider's catalog and the local models this machine can run, one provider
  * at a time behind a tab strip, with a visibility switch per model under its vendor. A search
  * narrows the catalog, the models it matches can be shown or hidden together, and a long one
- * pages. The catalogs load when the tab opens and again when a key is added or removed; the
- * switches follow the status stream, so a toggle lands when the main process has persisted it.
+ * pages. The catalogs load when the tab opens and again when a key is added or removed or a
+ * download ends; the switches follow the status stream, so a toggle lands when the main process
+ * has persisted it. A model added from Hugging Face downloads, updates, and goes from here.
  */
 function ModelVisibilitySettings({
   configured,
@@ -1112,21 +1113,27 @@ function ModelVisibilitySettings({
 }) {
   const { api } = useDesktop()
   const { t } = useI18n()
-  const [catalogs, setCatalogs] = useState<ModelCatalogs>()
+  // The catalogs for the keys they were loaded under: a key added or removed shows the loader
+  // until they reload, and a finished download reloads them in place.
+  const [loaded, setLoaded] = useState<{ keyed: string; catalogs: ModelCatalogs }>()
   const [scores, setScores] = useState<ModelScores>()
   const [failed, setFailed] = useState(false)
   const [chosen, setChosen] = useState<CatalogProvider>()
   const [query, setQuery] = useState("")
   // The model whose card stands in for the list.
   const [detailId, setDetailId] = useState<string>()
-  const [removing, setRemoving] = useState<string>()
-  const [removeError, setRemoveError] = useState<string>()
+  const [removing, setRemoving] = useState(false)
+  const [updating, setUpdating] = useState(false)
+  const [actionError, setActionError] = useState<string>()
+  // Downloaded models from Hugging Face whose repository has changed their files.
+  const [updates, setUpdates] = useState<string[]>([])
   const [revision, setRevision] = useState(0)
   const providers: CatalogProvider[] = [
     ...HOSTED_PROVIDERS.filter((provider) => configured[provider]),
     "local",
   ]
   const keyed = providers.join(" ")
+  const catalogs = loaded?.keyed === keyed ? loaded.catalogs : undefined
   // A provider whose key was removed falls back to the first one listed.
   const provider = chosen && providers.includes(chosen) ? chosen : providers[0]
   const label = (entry: CatalogProvider) =>
@@ -1150,11 +1157,11 @@ function ModelVisibilitySettings({
   const { shown, pager } = usePage(rows, MODELS_PAGE)
   useEffect(() => {
     let cancelled = false
-    setCatalogs(undefined)
-    setFailed(false)
     void api.listModelCatalogs().then(
       (result) => {
-        if (!cancelled) setCatalogs(result)
+        if (cancelled) return
+        setLoaded({ keyed, catalogs: result })
+        setFailed(false)
       },
       () => {
         if (!cancelled) setFailed(true)
@@ -1173,20 +1180,41 @@ function ModelVisibilitySettings({
     }
   }, [api, keyed, configured.openrouter, revision])
   useDownloadEnded(downloads, () => setRevision((count) => count + 1))
+  // Asked of Hugging Face when the local models open and again after each download.
+  const local = provider === "local"
+  useEffect(() => {
+    if (!local) return
+    let cancelled = false
+    void api.checkLocalModelUpdates().then(
+      (ids) => {
+        if (!cancelled) setUpdates(ids)
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api, local, revision])
   const hidden = (id: string) => hiddenModels.includes(modelKey(provider, id))
   const allShown = matches.every((model) => !hidden(model.id))
   // An added model goes with its files; the list then reloads without it.
   const remove = async (id: string) => {
-    setRemoving(id)
+    setRemoving(true)
     const result = await api.deleteLocalModel(id)
-    setRemoving(undefined)
-    if (!result.ok) return setRemoveError(result.reason)
-    setRemoveError(undefined)
+    setRemoving(false)
+    if (!result.ok) return setActionError(result.reason)
+    setActionError(undefined)
     setRevision((count) => count + 1)
+  }
+  const update = async (id: string) => {
+    setUpdating(true)
+    const result = await api.addLocalModel(id)
+    setUpdating(false)
+    setActionError(result.ok ? undefined : result.reason)
   }
   return (
     <div className="settingsGroup">
-      <div className="settingsSurface settingsModels">
+      <div className="settingsSurface">
         <div className="settingsModels-providers" role="tablist">
           {providers.map((entry) => (
             <button
@@ -1254,6 +1282,7 @@ function ModelVisibilitySettings({
             shown.map(({ vendor, item: model }, index) => {
               const download = downloads[model.id]
               const failed = download?.kind === "error" ? " settings-error" : ""
+              const added = "added" in model && model.added
               return (
                 <Fragment key={model.id}>
                   {(vendor || groups.length > 1) && vendor !== shown[index - 1]?.vendor ? (
@@ -1266,7 +1295,7 @@ function ModelVisibilitySettings({
                     <span className="settingsRow-label">
                       <span>
                         {model.displayName}
-                        {"added" in model && model.added ? (
+                        {added ? (
                           <span className="settingsSkill-tag">{t("settings.huggingFace")}</span>
                         ) : null}
                       </span>
@@ -1279,32 +1308,42 @@ function ModelVisibilitySettings({
                         )}
                       </span>
                     </span>
-                    {hasModelCard(model) ? (
-                      <IconButton
-                        icon={Info}
-                        label={t("models.cardAbout", { name: model.displayName })}
-                        size={22}
-                        className="settingsModels-info"
-                        onClick={() => setDetailId(model.id)}
-                      />
-                    ) : null}
-                    {download?.kind === "progress" ? (
-                      <ProgressStop
-                        percent={download.percent}
-                        label={t("settings.hubCancel", { name: model.displayName })}
-                        className="settingsModels-info"
-                        onClick={() => void remove(model.id)}
-                      />
-                    ) : "added" in model && model.added ? (
-                      <IconButton
-                        icon={Trash2}
-                        label={t("settings.hubRemove", { name: model.displayName })}
-                        size={22}
-                        className="settingsModels-info"
-                        disabled={removing !== undefined}
-                        onClick={() => void remove(model.id)}
-                      />
-                    ) : null}
+                    <span className="settingsModels-actions">
+                      {hasModelCard(model) ? (
+                        <IconButton
+                          icon={Info}
+                          label={t("models.cardAbout", { name: model.displayName })}
+                          size={22}
+                          onClick={() => setDetailId(model.id)}
+                        />
+                      ) : null}
+                      {download?.kind === "progress" ? (
+                        <ProgressStop
+                          percent={download.percent}
+                          label={t("settings.hubCancel", { name: model.displayName })}
+                          onClick={() => void api.cancelModelDownload(model.id)}
+                        />
+                      ) : added ? (
+                        <>
+                          {updates.includes(model.id) ? (
+                            <IconButton
+                              icon={Download}
+                              label={t("settings.hubUpdateName", { name: model.displayName })}
+                              size={22}
+                              disabled={updating}
+                              onClick={() => void update(model.id)}
+                            />
+                          ) : null}
+                          <IconButton
+                            icon={Trash2}
+                            label={t("settings.hubRemove", { name: model.displayName })}
+                            size={22}
+                            disabled={removing}
+                            onClick={() => void remove(model.id)}
+                          />
+                        </>
+                      ) : null}
+                    </span>
                     <Toggle
                       label={t("settings.showModel", { name: model.displayName })}
                       checked={!hidden(model.id)}
@@ -1321,8 +1360,8 @@ function ModelVisibilitySettings({
               {t(models.length ? "models.noMatches" : "settings.noHostedModels")}
             </div>
           )}
-          {removeError ? (
-            <div className="settingsRow settings-message settings-error">{removeError}</div>
+          {actionError ? (
+            <div className="settingsRow settings-message settings-error">{actionError}</div>
           ) : null}
         </section>
       </div>
@@ -1432,15 +1471,22 @@ const hubOwner = (id: string) => id.slice(0, id.indexOf("/"))
 function HubFacts({ repo, row }: { repo: HubRepoView; row?: boolean }) {
   const { locale, t } = useI18n()
   const parts: [string, ReactNode][] = row ? [["owner", hubOwner(repo.id)]] : []
-  if (repo.parameters) parts.push(["size", formatParameters(repo.parameters)])
+  // As model names write it: 35B, 1.5B, 350M.
+  const { parameters } = repo
+  if (parameters)
+    parts.push([
+      "size",
+      parameters >= 1e9
+        ? `${Number((parameters / 1e9).toFixed(1))}B`
+        : `${Math.round(parameters / 1e6)}M`,
+    ])
   if (repo.contextLength) parts.push(["context", formatContextWindow(repo.contextLength)])
+  const modality = repo.supportsImageInput ? "vision" : "text"
   parts.push([
     "modality",
-    <span
-      className={`modelPicker-modality modelPicker-modality-${repo.supportsImageInput ? "vision" : "text"}`}
-    >
+    <span className={`modelPicker-modality modelPicker-modality-${modality}`}>
       <Icon icon={repo.supportsImageInput ? Eye : TextIcon} size={11} />
-      {t(repo.supportsImageInput ? "models.vision" : "models.text")}
+      {t(`models.${modality}`)}
     </span>,
   ])
   if (row) {
@@ -1455,27 +1501,6 @@ function HubFacts({ repo, row }: { repo: HubRepoView; row?: boolean }) {
       {part}
     </Fragment>
   ))
-}
-
-function HubRepoRow({ repo, onOpen }: { repo: HubRepoView; onOpen: () => void }) {
-  const name = hubName(repo.id)
-  const large = repo.fit === "large" ? " settingsHub-repo-large" : ""
-  return (
-    <button
-      type="button"
-      className={`settingsRow settingsRow-expand settingsHub-repo${large}`}
-      onClick={onOpen}
-    >
-      <VendorMark vendor={modelVendor({ displayName: name })} label={name} />
-      <span className="settingsRow-label">
-        {name}
-        <span className="settingsRow-meta settingsRow-detail">
-          <HubFacts repo={repo} row />
-        </span>
-      </span>
-      <Icon icon={ChevronRight} size={12} />
-    </button>
-  )
 }
 
 /** Calls `ended` when a download stops: finished, cancelled, or failed. */
@@ -1529,8 +1554,8 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
   }, [api])
   useEffect(() => {
     setRepos(undefined)
-    if (!text && !author) return
     setHubError(undefined)
+    if (!text && !author) return
     let cancelled = false
     // Typing settles before Hugging Face is asked.
     const timer = setTimeout(() => {
@@ -1551,6 +1576,7 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
   useEffect(() => {
     setModel(undefined)
     setAddError(undefined)
+    setHubError(undefined)
     if (!repo) return
     let cancelled = false
     void api.getHuggingFaceModel(repo).then(
@@ -1567,7 +1593,11 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
   }, [api, repo])
   // A finished download marks its row; a cancelled one clears it.
   useDownloadEnded(downloads, () => {
-    if (repo) void api.getHuggingFaceModel(repo).then(setModel, () => {})
+    if (!repo) return
+    void api.getHuggingFaceModel(repo).then(
+      (found) => setModel((shown) => (shown?.repo === found.repo ? found : shown)),
+      () => {},
+    )
   })
   const add = async (quant: HubQuant) => {
     setAdding(quant.id)
@@ -1590,10 +1620,7 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
               icon={ChevronLeft}
               label={t("settings.hubBack")}
               size={22}
-              onClick={() => {
-                setRepo(undefined)
-                setHubError(undefined)
-              }}
+              onClick={() => setRepo(undefined)}
             />
             <span className="settingsRow-label">
               {model?.displayName ?? hubName(repo)}
@@ -1628,10 +1655,11 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
                         <span className="accentBadge">{t("settings.hubRecommended")}</span>
                       ) : null}
                     </span>
-                    <span className={`settingsRow-meta${misfit ? " settingsHub-misfit" : ""}`}>
+                    <span className={`settingsRow-meta${misfit ? " settings-error" : ""}`}>
                       {download?.label ?? (
                         <>
-                          {t("settings.hubDownload", { size: formatMemory(quant.sizeBytes) })} ·{" "}
+                          {t("settings.hubDownload", { size: formatMemory(quant.sizeBytes) })}
+                          {" · "}
                           {!quant.fits
                             ? t("settings.hubNeeds", { memory: formatMemory(quant.memoryBytes) })
                             : t(quant.cpuOffload ? "settings.hubFitsOffload" : "settings.hubFits", {
@@ -1646,21 +1674,25 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
                     <ProgressStop
                       percent={download.percent}
                       label={t("settings.hubCancel", { name: quant.quant })}
-                      onClick={() =>
-                        void api.deleteLocalModel(quant.id).then((result) => {
-                          if (!result.ok) setAddError(result.reason)
-                        })
-                      }
+                      onClick={() => void api.cancelModelDownload(quant.id)}
                     />
                   ) : (
                     <Button
                       size="sm"
                       variant={quant.recommended && !quant.downloaded ? "primary" : undefined}
                       busy={adding === quant.id}
-                      disabled={!quant.fits || quant.downloaded || adding !== undefined}
+                      disabled={
+                        !quant.fits || (quant.downloaded && !quant.update) || adding !== undefined
+                      }
                       onClick={() => void add(quant)}
                     >
-                      {t(quant.downloaded ? "settings.hubDownloaded" : "settings.hubGet")}
+                      {t(
+                        quant.update
+                          ? "settings.hubUpdate"
+                          : quant.downloaded
+                            ? "settings.hubDownloaded"
+                            : "settings.hubGet",
+                      )}
                     </Button>
                   )}
                 </div>
@@ -1682,7 +1714,6 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
     ) : (
       <CubeLoader label={t("settings.hubDiscovering")} />
     )
-  const tabs = [undefined, ...discovery.publishers]
   return (
     <>
       {discovery.recommended.length ? (
@@ -1695,7 +1726,7 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
                 <button
                   type="button"
                   key={found.id}
-                  className="settingsHub-tile"
+                  className="settingsSurface settingsHub-tile"
                   onClick={() => setRepo(found.id)}
                 >
                   <VendorMark vendor={modelVendor({ displayName: name })} label={name} />
@@ -1711,9 +1742,9 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
         </div>
       ) : null}
       <div className="settingsGroup">
-        <div className="settingsSurface settingsModels">
+        <div className="settingsSurface">
           <div className="settingsModels-providers" role="tablist">
-            {tabs.map((name) => (
+            {[undefined, ...discovery.publishers].map((name) => (
               <button
                 key={name ?? ""}
                 type="button"
@@ -1749,9 +1780,27 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
             ) : !listed ? (
               <CubeLoader label={t("settings.hubSearching")} />
             ) : shown.length ? (
-              shown.map((found) => (
-                <HubRepoRow key={found.id} repo={found} onOpen={() => setRepo(found.id)} />
-              ))
+              shown.map((found) => {
+                const name = hubName(found.id)
+                const large = found.fit === "large" ? " settingsHub-repo-large" : ""
+                return (
+                  <button
+                    key={found.id}
+                    type="button"
+                    className={`settingsRow settingsRow-expand settingsHub-repo${large}`}
+                    onClick={() => setRepo(found.id)}
+                  >
+                    <VendorMark vendor={modelVendor({ displayName: name })} label={name} />
+                    <span className="settingsRow-label">
+                      {name}
+                      <span className="settingsRow-meta settingsRow-detail">
+                        <HubFacts repo={found} row />
+                      </span>
+                    </span>
+                    <Icon icon={ChevronRight} size={12} />
+                  </button>
+                )
+              })
             ) : (
               <div className="settingsRow settings-message">{t("settings.hubNoResults")}</div>
             )}
