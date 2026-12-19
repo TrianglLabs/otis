@@ -42,6 +42,7 @@ model's memory footprint; LFM2.5 2.6B and 24B A2B and GLM-5.3 are text only.
 
 Every model runs on Otis' pinned upstream llama.cpp build. Upstream stopped publishing Intel macOS builds after
 `b13171`, so Intel Macs keep that build and are not offered Muse Glimmer 1.5 or NemoChonk, which need newer ones.
+CUDA 13.4 machines keep `b11438` (see below) and are not offered those two, Qwen4 35B A3B, or Inkling 2 Mini.
 
 On Linux and Windows, compatible NVIDIA GPUs use the official upstream CUDA builds and their matching CUDA
 runtime/cuBLAS libraries. Otis downloads both; installing the CUDA toolkit is not required. The system still needs an

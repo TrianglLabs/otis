@@ -305,8 +305,8 @@ Selecting a runnable local model downloads its Otis-pinned llama.cpp runtime (Me
 and Windows NVIDIA systems, Vulkan on other Linux and Windows GPU systems, otherwise CPU) and the selected GGUF into the
 platform local-data directory. Normal models use upstream llama.cpp `b13489`, except that CUDA 13.4
 machines keep `b11438`, upstream's last 13.4 build, and Intel Macs keep `b13171`, its last Intel macOS build. A
-model that needs a newer build than a machine's (`minimumLlamaBuild`: NemoChonk and Muse Glimmer 1.5) is not
-offered there. macOS and Linux on arm64 and x64 and Windows on x64 and arm64 are supported; other targets
+model that needs a newer build than a machine's (`minimumLlamaBuild`: Qwen4 35B A3B, Inkling 2 Mini, Muse Glimmer
+1.5, and NemoChonk) is not offered there. macOS and Linux on arm64 and x64 and Windows on x64 and arm64 are supported; other targets
 are disabled before selection. Windows bundles are the official zip archives (`llama-server.exe` with its DLLs),
 read in-process rather than through Windows' tar, whose arguments pass through the system code page and so cannot name a
 path with a Cyrillic or CJK user name, and the CPU build installs beside the GPU builds as on Linux. Runtime asset sizes and SHA-256 digests are pinned with each release, and the archive is verified while

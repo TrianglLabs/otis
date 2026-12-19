@@ -385,6 +385,27 @@ describe("model picker catalog", () => {
     expect(linux).toContain(NEMOCHONK)
   })
 
+  it("lists no model newer than b11438 for a CUDA 13.4 machine, and stars one it runs", async () => {
+    const cuda13_4: HardwareProbe = {
+      ...linuxHardware(64, 32),
+      backend: "cuda",
+      cudaVersion: "13.4",
+    }
+    const local = (
+      await listModelPickerItems({ hardware: cuda13_4, dataDirectory: await tempDir() })
+    ).filter(
+      (item): item is LocalPickerChoice => item.kind === "model" && item.provider === "local",
+    )
+    const ids = local.map((item) => item.id)
+    for (const id of [QWEN4, INKLING, GLIMMER, NEMOCHONK]) expect(ids).not.toContain(id)
+    expect(ids).toContain(QWEN)
+    // Glimmer and Qwen4 would lead at 32 GiB; the star falls to Qwen3.8 27B.
+    expect(local.filter((item) => item.recommended).map((item) => item.id)).toEqual([QWEN])
+    // CUDA 13.5 on the same card runs the current build and offers all four.
+    const current = await recommendedIds({ ...cuda13_4, cudaVersion: "13.5" })
+    expect(current).toEqual([GLIMMER])
+  })
+
   it("uses the CPU preference order when a Vulkan device does not report VRAM", async () => {
     await expect(recommendedIds(linuxHardware(32))).resolves.toEqual([QWEN4])
     await expect(recommendedIds(linuxHardware(24))).resolves.toEqual([LFM_24B, GEMMA_A4B])
