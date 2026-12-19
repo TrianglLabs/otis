@@ -99,5 +99,10 @@ describe("session views", () => {
     await session.arrangeView(alone)
     expect(session.view()).toEqual(alone)
     expect((await readSessionDigest(file)).summary.view).toBeUndefined()
+
+    // A split closed before its write lands: the later arrangement still stands, not the pair.
+    await Promise.all([session.arrangeView(pair), session.arrangeView(alone)])
+    expect(session.view()).toEqual(alone)
+    expect(sessionView(await readSessionEvents(file))).toEqual(alone)
   })
 })

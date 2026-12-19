@@ -240,7 +240,7 @@ export async function hubModel(repo: string, options: HubOptions = {}): Promise<
           continue
         }
         metadata.set(key, length)
-        for (let index = 0; index < length; index += 1) text()
+        for (let index = 0; index < length; index += 1) take(u64())
       }
     } catch (error) {
       if (error !== TRUNCATED) throw error

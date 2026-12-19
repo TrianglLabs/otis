@@ -74,6 +74,8 @@ type GlobalSessionSearchResult = GlobalSessionSummary & {
 
 export class JsonlSession {
   private appendQueue: Promise<void> = Promise.resolve()
+  /** The arrangement last asked for, on file or still queued, which the next is told apart from. */
+  private arranged?: SessionView
 
   constructor(
     readonly id: string,
@@ -231,7 +233,7 @@ export class JsonlSession {
 
   /** Records a changed arrangement; one already on file is not repeated. */
   async arrangeView(view: SessionView) {
-    const current = this.view()
+    const current = this.arranged ?? this.view()
     const same =
       current?.axis === view.axis &&
       current.members.length === view.members.length &&
@@ -241,6 +243,7 @@ export class JsonlSession {
       )
     // A session never arranged is alone, which a view of one merely restates.
     if (same || (!current && view.members.length === 1)) return
+    this.arranged = view
     await this.append({ type: "view_arranged", ...view })
   }
 
