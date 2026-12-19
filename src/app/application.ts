@@ -2359,13 +2359,14 @@ Write the note in two to four sentences: what the phrase means in this answer, a
     download.abort.abort()
     await download.done
     const others = this.models.added.filter((model) => model.id !== id)
-    if (download.update) await deleteLocalGguf(download.spec, undefined, this.models.added)
-    else {
-      await deleteLocalGguf(download.spec, undefined, others)
-      await this.#saveAddedModels(others)
+    // The download is over even when its files cannot go, so it never stays stuck as running.
+    try {
+      await deleteLocalGguf(download.spec, undefined, download.update ? this.models.added : others)
+      if (!download.update) await this.#saveAddedModels(others)
+    } finally {
+      if (this.#downloads.get(id) === download) this.#downloads.delete(id)
+      this.#notify({ type: "status" })
     }
-    if (this.#downloads.get(id) === download) this.#downloads.delete(id)
-    this.#notify({ type: "status" })
   }
 
   /**

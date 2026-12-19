@@ -1875,6 +1875,15 @@ describe("Application model transactions", () => {
       expect(mocks.deleteGguf).toHaveBeenCalledWith(newer, undefined, [moved])
       expect(app.models.added).toEqual([moved])
       expect(app.status().modelDownloads).toEqual({})
+
+      // A stop whose files cannot go says so, and the download still ends rather than staying
+      // stuck as running, so the model can be fetched again.
+      mocks.ensureGguf.mockImplementationOnce(stoppable)
+      await app.addLocalModel(q8)
+      mocks.deleteGguf.mockRejectedValueOnce(new Error("EPERM: operation not permitted"))
+      await expect(app.cancelModelDownload(q8)).rejects.toThrow("EPERM")
+      expect(app.status().modelDownloads).toEqual({})
+      expect(app.models.added).toEqual([moved])
       mocks.ggufDownloaded.mockImplementation(async () => false)
 
       // Never downloaded, deleting it still takes it off the list.
