@@ -24,11 +24,19 @@ const CAPABILITIES: Record<string, ThinkingCapability> = {
     levels: ["off", "low", "medium", "xhigh"],
     defaultLevel: "xhigh",
   },
-  "openai/gpt-oss-20b": { levels: ["low", "medium", "high"], defaultLevel: "medium" },
   "zai-org/GLM-5.3": { levels: ["low", "high", "max"], defaultLevel: "max" },
   // Inkling's template maps max to the same 0.99 as xhigh, and none still reasons.
   "thinkingmachines/Inkling-2-Mini": {
     levels: ["low", "medium", "high", "xhigh"],
+    defaultLevel: "high",
+  },
+  // Glimmer's template has no "off"; xhigh is its default.
+  "meta-models/Muse-Glimmer-1.5-30B": {
+    levels: ["low", "medium", "high", "xhigh"],
+    defaultLevel: "xhigh",
+  },
+  "mistralai/NemoChonk-Nano-95B-A7B-Preview": {
+    levels: ["low", "high", "max"],
     defaultLevel: "high",
   },
   "ornith-ai/Ornith-1.5-9B": { levels: ["off", "on"], defaultLevel: "on" },

@@ -70,7 +70,7 @@ describe("LlamaCppClient", () => {
   })
   it.each([
     ["Qwen/Qwen3.8-27B", "xhigh", { chat_template_kwargs: { enable_thinking: false } }],
-    ["openai/gpt-oss-20b", "high", { reasoning_effort: "low" }],
+    ["meta-models/Muse-Glimmer-1.5-30B", "xhigh", { reasoning_effort: "low" }],
     ["zai-org/GLM-5.3", "max", { reasoning_effort: "low" }],
     ["google/gemma-4-12B-it", "on", { chat_template_kwargs: { enable_thinking: false } }],
     ["LiquidAI/LFM2.5-2.6B", undefined, {}],
@@ -96,7 +96,7 @@ describe("LlamaCppClient", () => {
     }).toEqual(expected)
     expect(rest.model).toBe(model)
     // The saved effort is untouched for ordinary requests.
-    if (saved === "xhigh" || saved === "high" || saved === "max")
+    if (saved === "xhigh" || saved === "max")
       expect(requests[1]).toMatchObject({ reasoning_effort: saved })
     if (saved === "on")
       expect(requests[1]).toMatchObject({ chat_template_kwargs: { enable_thinking: true } })
@@ -106,7 +106,7 @@ describe("LlamaCppClient", () => {
     const fetchMock = vi.fn(async () => new Response("data: [DONE]\n\n"))
     let exit: Error | undefined
     const client = new LlamaCppClient({
-      model: "openai/gpt-oss-20b",
+      model: "LiquidAI/LFM2.5-24B-A2B",
       inferenceURL: "http://127.0.0.1:18765/v1/chat/completions",
       fetch: fetchMock as unknown as typeof fetch,
       assertServing: () => {
@@ -131,7 +131,7 @@ describe("LlamaCppClient", () => {
         }),
     )
     const client = new LlamaCppClient({
-      model: "openai/gpt-oss-20b",
+      model: "LiquidAI/LFM2.5-24B-A2B",
       inferenceURL: "http://127.0.0.1:18765/v1/chat/completions",
       fetch: fetchMock as typeof fetch,
     })
@@ -146,7 +146,7 @@ describe("LlamaCppClient", () => {
 
     expect(events).toEqual([{ type: "text_delta", text: "Hi" }])
     const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body))
-    expect(body.model).toBe("openai/gpt-oss-20b")
+    expect(body.model).toBe("LiquidAI/LFM2.5-24B-A2B")
     expect(body).not.toHaveProperty("service_tier")
     expect(body).not.toHaveProperty("reasoning_effort")
     expect(body.tools).toEqual([
@@ -161,7 +161,7 @@ describe("LlamaCppClient", () => {
     expect(
       () =>
         new LlamaCppClient({
-          model: "openai/gpt-oss-20b",
+          model: "LiquidAI/LFM2.5-24B-A2B",
           inferenceURL: "http://example.com/v1/chat/completions",
         }),
     ).toThrow("must use HTTPS")

@@ -611,7 +611,7 @@ describe("local GGUF cache", () => {
     }
   })
 
-  it("deletes the retired Bonsai files once and leaves catalog models alone", async () => {
+  it("deletes the retired Bonsai and gpt-oss files once and leaves catalog models alone", async () => {
     const directory = await tempDir()
     const models = join(directory, "models")
     await mkdir(models, { recursive: true })
@@ -619,6 +619,7 @@ describe("local GGUF cache", () => {
       "Ternary-Bonsai-2-27B-PTQ1_0.gguf",
       "Ternary-Bonsai-2-27B-PQ2_0.gguf",
       "Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf",
+      "gpt-oss-20b-MXFP4.gguf",
     ].map((name) => join(models, name))
     for (const path of retired) {
       await writeFile(path, "weights")
@@ -689,7 +690,7 @@ function localGgufPath(model: LocalModelSpec, directory: string) {
 }
 
 function catalogModel() {
-  const model = findLocalModel("openai/gpt-oss-20b")
+  const model = findLocalModel("LiquidAI/LFM2.5-24B-A2B")
   if (!model) throw new Error("missing catalog entry")
   return model
 }

@@ -78,6 +78,11 @@ export type LocalModelSpec = {
   lazyBytes?: number
   /** The first packing whose rule matches wins; otherwise the last packing. */
   packings?: readonly [LocalModelPacking, ...LocalModelPacking[]]
+  /**
+   * The first upstream llama.cpp build that runs the model and its projector, when a target may
+   * be pinned to an older one (Intel Macs, CUDA 13.4); such targets do not offer it.
+   */
+  minimumLlamaBuild?: number
   nativeContextLength: number
   supportsImageInput: boolean
   attention: LocalAttentionSpec
@@ -338,31 +343,6 @@ export const LOCAL_MODELS: readonly LocalModelSpec[] = [
     hiddenSize: 2_048,
   },
   {
-    id: "openai/gpt-oss-20b",
-    displayName: "gpt-oss 20B",
-    sourceModel: "openai/gpt-oss-20b",
-    ggufRepo: "ggml-org/gpt-oss-20b-GGUF",
-    ggufRevision: "ef9b12f2ff56c69cf32153a02784e7a3c88bf524",
-    ggufFiles: [
-      {
-        name: "gpt-oss-20b-MXFP4.gguf",
-        sha256: "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
-        size: 12_109_566_624,
-      },
-    ],
-    quant: "MXFP4",
-    nativeContextLength: 131_072,
-    supportsImageInput: false,
-    attention: {
-      groups: [
-        { layers: 12, kvHeads: 8, headDim: 64 },
-        { layers: 12, kvHeads: 8, headDim: 64, window: 128 },
-      ],
-    },
-    vocabSize: 201_088,
-    hiddenSize: 2_880,
-  },
-  {
     id: "LiquidAI/LFM2.5-24B-A2B",
     displayName: "LFM2.5 24B A2B",
     sourceModel: "LiquidAI/LFM2.5-24B-A2B",
@@ -476,6 +456,70 @@ export const LOCAL_MODELS: readonly LocalModelSpec[] = [
     },
     vocabSize: 262_144,
     hiddenSize: 5_376,
+  },
+  {
+    id: "meta-models/Muse-Glimmer-1.5-30B",
+    displayName: "Muse Glimmer 1.5 30B",
+    sourceModel: "meta-models/Muse-Glimmer-1.5-30B",
+    ggufRepo: "meta-models/Muse-Glimmer-1.5-30B-GGUF",
+    ggufRevision: "916bf4e6737f6e99751310a7d4c569f21da516aa",
+    // Meta's quantization-aware INT4 weights, stored losslessly as Q4_K.
+    ggufFiles: [
+      {
+        name: "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf",
+        sha256: "ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91",
+        size: 15_686_273_440,
+      },
+    ],
+    mmproj: {
+      name: "mmproj-Muse-Glimmer-1.5-30B-INT4.gguf",
+      sha256: "7b7ccaf0d05732d42c6c41add16616086cffdf426c7c55b9460db82429da2827",
+      size: 1_664_293_760,
+    },
+    quant: "Q4_K",
+    // llama.cpp #35153, Glimmer 1.5's projector.
+    minimumLlamaBuild: 13_489,
+    nativeContextLength: 1_048_576,
+    supportsImageInput: true,
+    attention: {
+      groups: [
+        { layers: 13, kvHeads: 2, headDim: 128 },
+        { layers: 39, kvHeads: 2, headDim: 128, window: 2_048 },
+      ],
+    },
+    vocabSize: 202_048,
+    hiddenSize: 6_656,
+  },
+  {
+    id: "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+    displayName: "NemoChonk Nano 95B A7B Preview",
+    sourceModel: "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+    // Mistral publishes no GGUF; ggml-org's conversion of the official checkpoint (8b1fcd46),
+    // whose experts stay in the MXFP4 they were trained for.
+    ggufRepo: "ggml-org/NemoChonk-Nano-95B-A7B-Preview-GGUF",
+    ggufRevision: "48991d10ec5bf9742ac5f36964b3109b393728db",
+    ggufFiles: [
+      {
+        name: "NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf",
+        sha256: "6df4f05d9a7baabed209a5b935de5c5fe4770665915a1c1b07f1fa04f617da7b",
+        size: 53_382_640_032,
+      },
+    ],
+    mmproj: {
+      name: "mmproj-NemoChonk-Nano-95B-A7B-Preview-Q8_0.gguf",
+      sha256: "8684b6ce25ab0206fb4fdcf61d491ad9ae9d685c5f0282b580aee67778061345",
+      size: 1_827_190_752,
+    },
+    quant: "MXFP4",
+    // llama.cpp #35028 and #35052.
+    minimumLlamaBuild: 13_448,
+    nativeContextLength: 1_048_576,
+    supportsImageInput: true,
+    // Eight of the forty blocks attend, each caching one 256-wide key/value head and the sparse
+    // indexer's 128-wide key; the rest are recurrent and keep fixed state.
+    attention: { groups: [{ layers: 8, bytesPerTokenPerLayer: (256 + 256 + 128) * 2 }] },
+    vocabSize: 262_144,
+    hiddenSize: 3_072,
   },
   {
     id: "zai-org/GLM-5.3",

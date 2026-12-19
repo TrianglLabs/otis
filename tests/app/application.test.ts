@@ -78,10 +78,10 @@ const fakeModel: FireworksModel = {
   displayName: "accounts/fireworks/models/fake",
   supportsImageInput: false,
 }
-const gptOss: LocalCatalogModel = {
+const lfm24: LocalCatalogModel = {
   provider: "local",
-  id: "openai/gpt-oss-20b",
-  displayName: "gpt-oss 20B",
+  id: "LiquidAI/LFM2.5-24B-A2B",
+  displayName: "LFM2.5 24B A2B",
   contextLength: 32_768,
   supportsImageInput: false,
 }
@@ -425,7 +425,7 @@ describe("Application prompt admission", () => {
     )
     // A switch may restart the managed server, so a local session waits it out; a hosted one
     // with its client is unaffected.
-    serve(app, fakeClient, gptOss)
+    serve(app, fakeClient, lfm24)
     let release!: () => void
     const selecting = models.enqueueSelection(
       () =>
@@ -696,10 +696,10 @@ describe("Application offline fallback", () => {
 
   it("keeps a model the user picked while offline when the network returns", async () => {
     const app = await offline()
-    await app.selectModel(gptOss, { persist: async () => {} })
+    await app.selectModel(lfm24, { persist: async () => {} })
     mocks.reachable.mockResolvedValue(true)
     await app.checkNetwork()
-    expect(app.focused.selection?.model).toEqual(gptOss)
+    expect(app.focused.selection?.model).toEqual(lfm24)
     expect(notices(app)).toEqual([
       { network: "offline", text: "Switched to Qwen3.8 27B on this machine" },
     ])
@@ -973,7 +973,7 @@ describe("Application offline fallback", () => {
 
   it("offers the web tools only while Parallel answers, on hosted and local models alike", async () => {
     const app = await ready("otis-app-offline-")
-    serve(app, fakeClient, gptOss)
+    serve(app, fakeClient, lfm24)
     const web = vi.mocked(WebClient.prototype.reachable).mockResolvedValue(false)
     const tools: string[][] = []
     mocks.executeTurn.mockImplementation(async (options: TurnRunnerOptions) => {
@@ -1308,19 +1308,19 @@ describe("Application model transactions", () => {
     const events: string[] = []
     app.subscribe((event) => events.push(event.type))
     expect(app.status().favoriteModels).toEqual([])
-    await app.setModelFavorite("local:openai/gpt-oss-20b", true)
+    await app.setModelFavorite("local:LiquidAI/LFM2.5-24B-A2B", true)
     await app.setModelFavorite("pair:ollama:qwen3:8b", true)
-    await app.setModelFavorite("local:openai/gpt-oss-20b", true)
+    await app.setModelFavorite("local:LiquidAI/LFM2.5-24B-A2B", true)
     expect(app.status().favoriteModels).toEqual([
-      "local:openai/gpt-oss-20b",
+      "local:LiquidAI/LFM2.5-24B-A2B",
       "pair:ollama:qwen3:8b",
     ])
     expect((await loadLocalSettings()).favoriteModels).toEqual([
-      "local:openai/gpt-oss-20b",
+      "local:LiquidAI/LFM2.5-24B-A2B",
       "pair:ollama:qwen3:8b",
     ])
     expect(events).toContain("status")
-    await app.setModelFavorite("local:openai/gpt-oss-20b", false)
+    await app.setModelFavorite("local:LiquidAI/LFM2.5-24B-A2B", false)
     await app.setModelFavorite("pair:ollama:qwen3:8b", false)
     expect(app.status().favoriteModels).toEqual([])
     expect((await loadLocalSettings()).favoriteModels).toBeUndefined()
@@ -1538,7 +1538,7 @@ describe("Application model transactions", () => {
     await app.conversation.idle()
 
     // A session on the managed server waits out a switch, which may restart that server.
-    serve(app, fakeClient, gptOss)
+    serve(app, fakeClient, lfm24)
     let release!: () => void
     preparing(app, () => new Promise<void>((resolve) => (release = resolve)))
     const switching = app.selectModel(localChoice)
@@ -1659,25 +1659,25 @@ describe("Application model transactions", () => {
 
   it("deletes the active local model, clears the selection, and restores it when removal fails", async () => {
     const home = await isolate("otis-app-delete-")
-    const spec = findLocalModel("openai/gpt-oss-20b")
-    await saveSelectedModel(gptOss)
+    const spec = findLocalModel("LiquidAI/LFM2.5-24B-A2B")
+    await saveSelectedModel(lfm24)
     const app = await Application.create({ cwd: home, env: {} })
-    serve(app, fakeClient, gptOss)
+    serve(app, fakeClient, lfm24)
     app.models.activeLocal = { spec, contextLength: 32_768 } as never
     const stop = vi.spyOn(app.models.llama, "stop").mockResolvedValue(undefined)
     const restore = vi.spyOn(app.models, "restorePrevious").mockResolvedValue(undefined)
     mocks.listDownloaded.mockResolvedValue([spec])
 
     mocks.deleteGguf.mockRejectedValueOnce(new Error("disk busy"))
-    await expect(app.deleteLocalModel("openai/gpt-oss-20b")).rejects.toThrow(
-      "Could not delete gpt-oss 20B: disk busy",
+    await expect(app.deleteLocalModel("LiquidAI/LFM2.5-24B-A2B")).rejects.toThrow(
+      "Could not delete LFM2.5 24B A2B: disk busy",
     )
-    expect((await loadLocalSettings()).model).toBe("openai/gpt-oss-20b")
+    expect((await loadLocalSettings()).model).toBe("LiquidAI/LFM2.5-24B-A2B")
     expect(restore).toHaveBeenCalled()
-    expect(app.selection?.model.id).toBe("openai/gpt-oss-20b")
+    expect(app.selection?.model.id).toBe("LiquidAI/LFM2.5-24B-A2B")
 
     mocks.listDownloaded.mockResolvedValueOnce([spec]).mockResolvedValueOnce([])
-    expect(await app.deleteLocalModel("openai/gpt-oss-20b")).toEqual({
+    expect(await app.deleteLocalModel("LiquidAI/LFM2.5-24B-A2B")).toEqual({
       wasActive: true,
       remaining: [],
     })
@@ -1691,12 +1691,12 @@ describe("Application model transactions", () => {
 
   it("refuses to delete while a selection is open, and shutdown waits for a deletion", async () => {
     const app = await ready("otis-app-delete-busy-")
-    mocks.listDownloaded.mockResolvedValue([findLocalModel("openai/gpt-oss-20b")])
+    mocks.listDownloaded.mockResolvedValue([findLocalModel("LiquidAI/LFM2.5-24B-A2B")])
     let release!: () => void
     preparing(app, () => new Promise<void>((resolve) => (release = resolve)))
     const selecting = app.selectModel(localChoice)
     await vi.waitFor(() => expect(release).toBeDefined())
-    await expect(app.deleteLocalModel("openai/gpt-oss-20b")).rejects.toThrow(
+    await expect(app.deleteLocalModel("LiquidAI/LFM2.5-24B-A2B")).rejects.toThrow(
       "Finish the current work before deleting a model.",
     )
     release()
@@ -1709,7 +1709,7 @@ describe("Application model transactions", () => {
           finishDelete = resolve
         }),
     )
-    const deleting = app.deleteLocalModel("openai/gpt-oss-20b")
+    const deleting = app.deleteLocalModel("LiquidAI/LFM2.5-24B-A2B")
     await vi.waitFor(() => expect(finishDelete).toBeDefined())
     // Prompts are refused for the deletion's span, like any other model transaction.
     await expect(app.conversation.submit({ role: "user", content: "x" })).rejects.toThrow(
@@ -1786,9 +1786,9 @@ describe("Application prompts with attachments", () => {
     )
     expect(mocks.listHostedModels).not.toHaveBeenCalled()
 
-    app.focused.selection = { model: gptOss, supportsImageInput: undefined, client: fakeClient }
+    app.focused.selection = { model: lfm24, supportsImageInput: undefined, client: fakeClient }
     await expect(app.buildPrompt("see", [png])).rejects.toThrow(
-      "gpt-oss 20B does not support image input. Choose a vision model.",
+      "LFM2.5 24B A2B does not support image input. Choose a vision model.",
     )
     expect(app.selection?.supportsImageInput).toBe(false)
     expect(await app.buildPrompt("plain text", [])).toEqual({ role: "user", content: "plain text" })
@@ -1889,7 +1889,7 @@ describe("Application session runtimes", () => {
   it("marks an unfocused session whose turn failed, until it is shown", async () => {
     const app = await ready("otis-app-failed-")
     const first = app.focused
-    serve(app, fakeClient, gptOss)
+    serve(app, fakeClient, lfm24)
     const hold = gate()
     mocks.executeTurn.mockImplementation(async (): Promise<TurnResult> => {
       await hold.promise
@@ -1911,7 +1911,7 @@ describe("Application session runtimes", () => {
     const app = await ready("otis-app-runtimes-")
     const first = app.focused
     // The first session runs on the managed server, so a server switch would cut it off.
-    serve(app, fakeClient, gptOss)
+    serve(app, fakeClient, lfm24)
     const hold = gate()
     mocks.executeTurn.mockImplementation(holding(hold, "first reply"))
     await app.conversation.submit({ role: "user", content: "long task" })

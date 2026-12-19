@@ -154,8 +154,8 @@ describe("local model fit", () => {
     expect(fit.memoryRequiredBytes).toBeGreaterThan(fit.memoryAvailableBytes)
   })
 
-  it("hides gpt-oss 20B on a 16 GB Mac when it cannot sustain 64K context", () => {
-    const model = findLocalModel("openai/gpt-oss-20b")
+  it("hides LFM2.5 24B A2B on a 16 GB Mac when it cannot sustain 64K context", () => {
+    const model = findLocalModel("LiquidAI/LFM2.5-24B-A2B")
     if (!model) throw new Error("missing catalog entry")
     const fit = fitLocalModel(model, apple16)
     expect(fit.available).toBe(false)
@@ -336,16 +336,30 @@ describe("local model fit", () => {
     expect(kvCacheBytes(glm, 8_192)).toBe(78 * (512 + 64) * 2 * 8_192)
   })
 
-  it("grows gpt-oss KV on the dense attention layers", () => {
-    const model = findLocalModel("openai/gpt-oss-20b")
+  it("caches Glimmer's global layers in full and its local layers within the window", () => {
+    const glimmer = findLocalModel("meta-models/Muse-Glimmer-1.5-30B")
+    if (!glimmer) throw new Error("missing catalog entry")
+    // The 2,048-token window plus a 512-token micro-batch is 2,560 cells.
+    expect(kvCacheBytes(glimmer, 65_536)).toBe(13 * 2 * 128 * 4 * 65_536 + 39 * 2 * 128 * 4 * 2_560)
+  })
+
+  it("caches NemoChonk's key, value, and indexer key on its eight attending blocks only", () => {
+    const nemochonk = findLocalModel("mistralai/NemoChonk-Nano-95B-A7B-Preview")
+    if (!nemochonk) throw new Error("missing catalog entry")
+    expect(kvCacheBytes(nemochonk, 1_048_576)).toBe(8 * (256 + 256 + 128) * 2 * 1_048_576)
+    // The 10 GiB the model card states for a 1M context.
+    expect(kvCacheBytes(nemochonk, 1_048_576)).toBe(10 * GIBIBYTE)
+  })
+
+  it("grows Glimmer's KV on the global layers once its window cache is full", () => {
+    const model = findLocalModel("meta-models/Muse-Glimmer-1.5-30B")
     if (!model) throw new Error("missing catalog entry")
-    const atWindow = kvCacheBytes(model, 128)
-    const atNative = kvCacheBytes(model, model.nativeContextLength)
-    expect(atNative).toBeGreaterThan(atWindow)
-    // The 128-token window plus a 512-token micro-batch pads to 768 cells, never past the context.
-    expect(atNative).toBe(12 * 8 * 64 * 4 * 131_072 + 12 * 8 * 64 * 4 * 768)
-    expect(atWindow).toBe(24 * 8 * 64 * 4 * 128)
-    expect(kvCacheBytes(model, 1_024)).toBe(12 * 8 * 64 * 4 * 1_024 + 12 * 8 * 64 * 4 * 768)
+    const perLayerToken = 2 * 128 * 4
+    // The window cache never holds more cells than the context.
+    expect(kvCacheBytes(model, 2_048)).toBe(52 * perLayerToken * 2_048)
+    // The 2,048-token window plus a 512-token micro-batch is 2,560 cells.
+    expect(kvCacheBytes(model, 4_096)).toBe(13 * perLayerToken * 4_096 + 39 * perLayerToken * 2_560)
+    expect(kvCacheBytes(model, 8_192) - kvCacheBytes(model, 4_096)).toBe(13 * perLayerToken * 4_096)
   })
 })
 

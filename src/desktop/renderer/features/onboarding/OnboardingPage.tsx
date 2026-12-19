@@ -23,6 +23,7 @@ import type { ModelPickerChoice, ModelPickerItem } from "../../../../inference/p
 import {
   filterModelPickerItems,
   groupByVendor,
+  modelVendor,
   pickerItemKey,
 } from "../../../../inference/picker-filter.js"
 import {
@@ -510,6 +511,11 @@ export function OnboardingPage({ onOpenSettings }: { onOpenSettings: () => void 
               <>
                 <p className="onboarding-hint">{t("onboarding.bestModel")}</p>
                 <div className="onboarding-localPick">
+                  <VendorMark
+                    vendor={modelVendor(pick)}
+                    label={pick.displayName}
+                    className="onboarding-pickMark"
+                  />
                   <span className="onboarding-rowName">
                     {pick.displayName}
                     {"cpuOffload" in pick && pick.cpuOffload ? (
