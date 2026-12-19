@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HubQuant, HubRepoView } from "../../../src/app/application.js"
 import type { GlobalSessionPickerItem } from "../../../src/app/global-sessions.js"
 import type { TranscriptEntry } from "../../../src/app/transcript.js"
-import type { ModelPickerItem } from "../../../src/inference/picker-catalog.js"
+import type { ModelPickerItem, ModelPickerStatus } from "../../../src/inference/picker-catalog.js"
 import type { AchievementId, LocalUsageDay } from "../../../src/local/stats.js"
 
 const WS = "/ws"
@@ -946,7 +946,7 @@ describe("AppShell settings navigation", () => {
     expect(listModelScores).toHaveBeenCalledTimes(asked)
   })
 
-  it("sizes a Hugging Face model's quantizations before adding one", async () => {
+  it("sizes a Hugging Face model's quantizations and downloads one", async () => {
     const quant = (name: string, fit: Partial<HubQuant>): HubQuant => ({
       id: `hf.co/unsloth/Ornith-9B-GGUF:${name}`,
       quant: name,
@@ -955,7 +955,7 @@ describe("AppShell settings navigation", () => {
       cpuOffload: false,
       contextLength: 131_072,
       memoryBytes: 9 * 1024 ** 3,
-      added: false,
+      downloaded: false,
       recommended: false,
       ...fit,
     })
@@ -981,6 +981,7 @@ describe("AppShell settings navigation", () => {
       ],
     }))
     const searchHuggingFace = vi.fn(async () => [ornith])
+    let downloaded = false
     const getHuggingFaceModel = vi.fn(async (repo: string) => ({
       repo,
       displayName: "Ornith-9B",
@@ -988,15 +989,38 @@ describe("AppShell settings navigation", () => {
       supportsImageInput: true,
       templateTakesTools: false,
       quants: [
-        quant("Q4_K_M", { recommended: true }),
+        quant("Q4_K_M", { recommended: true, downloaded }),
         quant("Q8_0", { cpuOffload: true, contextLength: 32_768, memoryBytes: 14 * 1024 ** 3 }),
         quant("BF16", { fits: false, memoryBytes: 40 * 1024 ** 3 }),
       ],
     }))
     const addLocalModel = vi.fn(async () => ({ ok: true as const }))
+    const deleteLocalModel = vi.fn(async () => ({ ok: true as const }))
+    let emit!: (event: DesktopEvent) => void
     await renderApp(
-      fakeApi({ discoverHuggingFace, searchHuggingFace, getHuggingFaceModel, addLocalModel }),
+      fakeApi({
+        discoverHuggingFace,
+        searchHuggingFace,
+        getHuggingFaceModel,
+        addLocalModel,
+        deleteLocalModel,
+        subscribe: vi.fn((listener) => {
+          emit = listener
+          return () => {}
+        }),
+      }),
     )
+    const downloading = (revision: number, status?: ModelPickerStatus) =>
+      act(() =>
+        emit({
+          type: "status",
+          revision,
+          status: {
+            ...SNAPSHOT,
+            modelDownloads: status ? { "hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M": status } : {},
+          },
+        }),
+      )
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
     fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
     fireEvent.click(screen.getByRole("tab", { name: "Discover" }))
@@ -1018,17 +1042,19 @@ describe("AppShell settings navigation", () => {
       true,
     ])
 
-    // A publisher narrows the list; text searches within it.
-    fireEvent.click(page.getByRole("button", { name: "ggml-org" }))
+    // A publisher's tab narrows the list; text searches within it.
+    expect(page.getByRole("tab", { name: "Trending" }).getAttribute("aria-selected")).toBe("true")
+    fireEvent.click(page.getByRole("tab", { name: "ggml-org" }))
     await waitFor(() => expect(searchHuggingFace).toHaveBeenCalledWith({ author: "ggml-org" }))
-    expect(page.getByRole("button", { name: "ggml-org" }).getAttribute("aria-pressed")).toBe("true")
+    expect(page.getByRole("tab", { name: "ggml-org" }).getAttribute("aria-selected")).toBe("true")
     fireEvent.change(page.getByRole("textbox", { name: "Search Hugging Face or paste a link" }), {
       target: { value: "ornith" },
     })
     await waitFor(() =>
       expect(searchHuggingFace).toHaveBeenCalledWith({ query: "ornith", author: "ggml-org" }),
     )
-    fireEvent.click(await page.findByRole("button", { name: /Ornith-9B/ }))
+    const results = within(page.getByRole("tabpanel", { name: "ggml-org" }))
+    fireEvent.click(await results.findByRole("button", { name: /Ornith-9B/ }))
     expect(getHuggingFaceModel).toHaveBeenCalledWith("unsloth/Ornith-9B-GGUF")
     expect(await page.findByText(/runs at 128K context in 9 GB/)).toBeTruthy()
     expect(page.getByText(/runs at 32K context in 14 GB, partly on the CPU/)).toBeTruthy()
@@ -1036,14 +1062,30 @@ describe("AppShell settings navigation", () => {
     expect(page.getByText("Best fit")).toBeTruthy()
     expect(page.getByText(/cannot use Otis' tools/)).toBeTruthy()
 
-    const adds = page.getAllByRole("button", { name: "Add" })
-    // The full-precision packing does not fit, so it cannot be added.
-    expect(adds.map((button) => button.hasAttribute("disabled"))).toEqual([false, false, true])
-    fireEvent.click(adds[0])
+    const downloads = page.getAllByRole("button", { name: "Download" })
+    // The full-precision packing does not fit, so it cannot be downloaded.
+    expect(downloads.map((button) => button.hasAttribute("disabled"))).toEqual([false, false, true])
+    fireEvent.click(downloads[0])
     await waitFor(() =>
       expect(addLocalModel).toHaveBeenCalledWith("hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M"),
     )
-    expect(await page.findByRole("button", { name: "Added" })).toBeTruthy()
+
+    // The row shows its progress, with a stop that cancels it.
+    downloading(2, { kind: "progress", label: "Downloading 42%", percent: 42 })
+    expect(page.getByText("Downloading 42%")).toBeTruthy()
+    fireEvent.click(page.getByRole("button", { name: "Cancel downloading Q4_K_M" }))
+    expect(deleteLocalModel).toHaveBeenCalledWith("hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M")
+
+    // One that failed says why, and can be tried again.
+    downloading(3, { kind: "error", label: "Hugging Face answered 503" })
+    expect(page.getByText("Hugging Face answered 503")).toBeTruthy()
+    expect(page.getAllByRole("button", { name: "Download" })).toHaveLength(3)
+
+    // Once it finishes, the row says so.
+    downloading(4, { kind: "progress", label: "Verifying 99%", percent: 99 })
+    downloaded = true
+    downloading(5)
+    expect(await page.findByRole("button", { name: "Downloaded" })).toBeTruthy()
   })
 
   it("moves llama.cpp to a newer build from Inference", async () => {

@@ -42,6 +42,8 @@ const mocks = vi.hoisted(() => ({
   executeTurn: vi.fn(),
   listDownloaded: vi.fn<() => Promise<unknown[]>>(async () => []),
   deleteGguf: vi.fn<() => Promise<void>>(async () => {}),
+  ensureGguf: vi.fn<typeof import("../../src/inference/gguf-cache.js").ensureLocalGguf>(),
+  ggufDownloaded: vi.fn<(spec: LocalModelSpec) => Promise<boolean>>(async () => false),
   listHostedModels: vi.fn<() => Promise<unknown[]>>(async () => []),
   releaseAwake: vi.fn(),
   holdAwake: vi.fn(),
@@ -82,7 +84,8 @@ vi.mock("../../src/inference/gguf-cache.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../src/inference/gguf-cache.js")>()
   return {
     ...original,
-    isLocalGgufDownloaded: async () => false,
+    ensureLocalGguf: mocks.ensureGguf,
+    isLocalGgufDownloaded: mocks.ggufDownloaded,
     listDownloadedLocalModels: mocks.listDownloaded,
     deleteLocalGguf: mocks.deleteGguf,
   }
@@ -1760,13 +1763,61 @@ describe("Application model transactions", () => {
       )
       expect(view.quants[3].memoryBytes).toBeGreaterThan(27 * 1024 ** 3)
 
-      await app.addLocalModel("hf.co/unsloth/Ornith-9B-GGUF:Q8_0")
+      // Adding one downloads it at once, its progress in the status until it is done.
+      const q8 = "hf.co/unsloth/Ornith-9B-GGUF:Q8_0"
+      const q4 = "hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M"
+      let finish = () => {}
+      mocks.ensureGguf.mockImplementationOnce(async (_spec, options) => {
+        options?.onProgress?.({ phase: "download", percent: 42 })
+        await new Promise<void>((resolve) => {
+          finish = resolve
+        })
+        return ""
+      })
+      await app.addLocalModel(q8)
       expect(app.models.added).toEqual([model.quants[1]])
       expect((await loadLocalSettings()).addedModels).toEqual([model.quants[1]])
-      expect((await app.huggingFaceModel("unsloth/Ornith-9B-GGUF")).quants[1].added).toBe(true)
+      expect(mocks.ensureGguf).toHaveBeenCalledWith(model.quants[1], expect.anything())
+      expect(app.status().modelDownloads).toEqual({
+        [q8]: { kind: "progress", label: "Downloading 42%", percent: 42 },
+      })
+      finish()
+      await vi.waitFor(() => expect(app.status().modelDownloads).toEqual({}))
+      mocks.ggufDownloaded.mockImplementation(async (spec) => spec.id === q8)
+      const quants = (await app.huggingFaceModel("unsloth/Ornith-9B-GGUF")).quants
+      expect(quants.map((each) => each.downloaded)).toEqual([false, true, false, false])
+      mocks.ggufDownloaded.mockImplementation(async () => false)
       await expect(app.addLocalModel("hf.co/unsloth/Ornith-9B-GGUF:Q2_K")).rejects.toThrow(
         "no longer publishes that quantization",
       )
+
+      // A failed download says why until it is added again.
+      mocks.ensureGguf.mockRejectedValueOnce(new Error("Hugging Face answered 503"))
+      await app.addLocalModel(q4)
+      await vi.waitFor(() =>
+        expect(app.status().modelDownloads[q4]).toEqual({
+          kind: "error",
+          label: expect.stringContaining("503"),
+        }),
+      )
+
+      // The retry is cancelled: it stops, and the model goes with its partial files.
+      let signal: AbortSignal | undefined
+      mocks.ensureGguf.mockImplementationOnce(
+        (_spec, options) =>
+          new Promise((_, reject) => {
+            signal = options?.signal
+            signal?.addEventListener("abort", () => reject(new Error("aborted")))
+          }),
+      )
+      await app.addLocalModel(q4)
+      expect(app.status().modelDownloads[q4]).toMatchObject({ kind: "progress", percent: 0 })
+      mocks.deleteGguf.mockClear()
+      await app.deleteLocalModel(q4)
+      expect(signal?.aborted).toBe(true)
+      expect(mocks.deleteGguf).toHaveBeenCalledWith(model.quants[0])
+      expect(app.status().modelDownloads).toEqual({})
+      expect(app.models.added).toEqual([model.quants[1]])
 
       // Never downloaded, deleting it still takes it off the list.
       mocks.listDownloaded.mockResolvedValue([])

@@ -43,6 +43,7 @@ export const STATUS: DesktopStatus = {
   paneAxis: "row",
   stats: undefined,
   modelLoad: null,
+  modelDownloads: {},
   subagents: [],
   freshAchievements: [],
   agentsPanelVisible: true,

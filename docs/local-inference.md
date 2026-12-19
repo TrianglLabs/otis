@@ -207,21 +207,22 @@ Open a repository to see each quantization it publishes, sized exactly for this 
 
 - the download size, the vision projector included when the repository publishes one;
 - the context the fit allows and the memory it takes there, or that it runs only with some layers on the CPU; or
-- the memory it needs, when it is more than this computer has. Those cannot be added.
+- the memory it needs, when it is more than this computer has. Those cannot be downloaded.
 
 **Best fit** marks the largest quantization that stays on the GPU with at least 32K of context (or the model's whole
 window), short of full precision. The figures come from the model's GGUF header, read by byte range from the smallest
 quantization, so sizing a repository downloads a few megabytes at most. They use the same estimate as the curated
 models, described below; a sliding window whose layers the header does not name is counted as full attention.
 
-Adding a quantization pins it to the repository's current commit and each file's SHA-256 as Hugging Face lists it.
-It then appears in the model picker like a curated model, and downloads and verifies when first chosen; adding it
-again moves it to the repository's newest commit. Repository files live under `models/huggingface/<owner>/<name>`.
-Deleting an added model removes its files and takes it off the list. A gated or private repository needs `HF_TOKEN`
-(or `HUGGING_FACE_HUB_TOKEN`) set to a token that can read it.
+Downloading a quantization pins it to the repository's current commit and each file's SHA-256 as Hugging Face lists
+it, then downloads and verifies it in the background. Its progress shows on its row in Discover and Library, and in
+the terminal's footer; stopping it removes the partial files. Once verified it appears in the model picker like a
+curated model. Downloading it again moves it to the repository's newest commit. Repository files live under
+`models/huggingface/<owner>/<name>`. Deleting a downloaded model removes its files and takes it off the list. A
+gated or private repository needs `HF_TOKEN` (or `HUGGING_FACE_HUB_TOKEN`) set to a token that can read it.
 
-Added models are the user's choice: Otis does not vet them, and whether one calls tools well is up to the model.
-When a repository's chat template takes no tools, Otis says so before it is added.
+Models from Hugging Face are the user's choice: Otis does not vet them, and whether one calls tools well is up to
+the model. When a repository's chat template takes no tools, Otis says so before it downloads.
 
 ## Update llama.cpp
 

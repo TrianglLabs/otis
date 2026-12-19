@@ -275,6 +275,11 @@ export type DesktopStatus = {
    * picker can show the failure.
    */
   modelLoad: { modelId: string; status: ModelPickerStatus } | null
+  /**
+   * Models from Hugging Face downloading since they were added, by id: progress, or the error
+   * that stopped one, until it is retried or removed.
+   */
+  modelDownloads: Record<string, ModelPickerStatus>
   /** The session's delegated runs, oldest first. */
   subagents: SubagentSummary[]
   /** Every session open in this window; exactly one is focused. */
@@ -645,7 +650,10 @@ export type DesktopApi = {
   searchHuggingFace(filter: { query?: string; author?: string }): Promise<HubRepoView[]>
   /** A repository's quantizations, each sized against this machine. */
   getHuggingFaceModel(repo: string): Promise<HubModelView>
-  /** Adds a quantization by its `hf.co/` id to the local models; it downloads when selected. */
+  /**
+   * Adds a quantization by its `hf.co/` id to the local models and starts its download, whose
+   * progress is in `modelDownloads`; `deleteLocalModel` stops it.
+   */
   addLocalModel(id: string): Promise<SessionOpResult>
   /** The llama.cpp build local models run on, the tested one, and the newest upstream. */
   getLlamaCpp(): Promise<LlamaCppStatus>

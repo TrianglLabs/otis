@@ -11,6 +11,8 @@ import { requireLocalContextLength } from "../inference/context-policy.js"
 import { describeError } from "../inference/errors.js"
 import {
   deleteLocalGguf,
+  ensureLocalGguf,
+  isLocalGgufDownloaded,
   listDownloadedLocalModels,
   removeRetiredLocalModels,
 } from "../inference/gguf-cache.js"
@@ -52,6 +54,7 @@ import {
   type LocalPickerChoice,
   listModelPickerItems,
   type ModelPickerChoice,
+  type ModelPickerStatus,
   toLocalCatalogModel,
   toPairCatalogModel,
   toServerCatalogModel,
@@ -239,6 +242,11 @@ export type AppStatus = {
   modelState: ModelState
   modelError: string | undefined
   modelLoad: ModelLoad | null
+  /**
+   * Models from Hugging Face downloading since they were added, by id: progress, or the error
+   * that stopped one, until it is retried or removed.
+   */
+  modelDownloads: Record<string, ModelPickerStatus>
   session: { id: string; title: string } | null
   diffs: { added: number; removed: number }
   contextTokens: number
@@ -302,7 +310,8 @@ export type HubQuant = {
   cpuOffload: boolean
   contextLength: number
   memoryBytes: number
-  added: boolean
+  /** Its files are here; downloading ones are in the status' `modelDownloads`. */
+  downloaded: boolean
   recommended: boolean
 }
 
@@ -546,6 +555,11 @@ export class Application {
   #releaseAwake: (() => void) | undefined
   /** A local-model deletion is in flight; other model transactions are refused until it settles. */
   #deleting = false
+  /** Added models downloading, or stopped by an error; see `modelDownloads` in the status. */
+  readonly #downloads = new Map<
+    string,
+    { status: ModelPickerStatus; abort: AbortController; done: Promise<void> }
+  >()
   /** Sessions whose own selection is in flight; their prompts wait for it to settle. */
   readonly #switching = new Set<SessionRuntime>()
   /** One catalog lookup at a time resolves an unknown image capability for the selected model. */
@@ -1346,6 +1360,9 @@ export class Application {
       modelState: this.#focused.modelState,
       modelError: this.#focused.modelError,
       modelLoad: models.load ?? null,
+      modelDownloads: Object.fromEntries(
+        [...this.#downloads].map(([id, download]) => [id, download.status]),
+      ),
       offline: this.#offline
         ? { returnsTo: this.#focused.fallback?.from.displayName ?? null }
         : null,
@@ -2118,6 +2135,25 @@ Write the note in two to four sentences: what the phrase means in this answer, a
     modelId: string,
   ): Promise<{ wasActive: boolean; remaining: LocalModelSpec[] }> {
     const models = this.models
+    // Cancelling a download stops nothing that runs, so it need not wait for idle.
+    const download = this.#downloads.get(modelId)
+    if (
+      download &&
+      !this.#deleting &&
+      !models.selecting &&
+      !this.#runtimes.some((runtime) => runtime.selection?.model.id === modelId)
+    ) {
+      download.abort.abort()
+      await download.done
+      this.#downloads.delete(modelId)
+      const spec = findLocalModel(modelId, models.added)
+      if (spec) {
+        await deleteLocalGguf(spec)
+        await this.#saveAddedModels(models.added.filter((model) => model !== spec))
+      }
+      this.#notify({ type: "status" })
+      return { wasActive: false, remaining: await listDownloadedLocalModels(models.added) }
+    }
     if (this.#deleting || this.anyBusy || models.selecting)
       throw new Error("Finish the current work before deleting a model.")
     const spec = findLocalModel(modelId, models.added)
@@ -2125,6 +2161,11 @@ Write the note in two to four sentences: what the phrase means in this answer, a
     this.#deleting = true
     try {
       const deleted = await models.enqueueSelection(async () => {
+        // A download in flight stops first, and its partial files go with the rest.
+        const download = this.#downloads.get(spec.id)
+        download?.abort.abort()
+        await download?.done
+        this.#downloads.delete(spec.id)
         const users = this.#runtimes.filter(
           (runtime) =>
             runtime.selection?.model.provider === "local" && runtime.selection.model.id === spec.id,
@@ -2181,7 +2222,8 @@ Write the note in two to four sentences: what the phrase means in this answer, a
    */
   async huggingFaceModel(repo: string): Promise<HubModelView> {
     const [model, hardware] = await Promise.all([hubModel(repo), detectHardware()])
-    const quants = model.quants.map((spec): HubQuant => {
+    const downloaded = await Promise.all(model.quants.map((spec) => isLocalGgufDownloaded(spec)))
+    const quants = model.quants.map((spec, index): HubQuant => {
       const fit = fitLocalModel(spec, hardware)
       return {
         id: spec.id,
@@ -2191,7 +2233,7 @@ Write the note in two to four sentences: what the phrase means in this answer, a
         cpuOffload: fit.requiresCpuOffload,
         contextLength: fit.contextLength,
         memoryBytes: fit.memoryRequiredBytes,
-        added: this.models.added.some((added) => added.id === spec.id),
+        downloaded: downloaded[index],
         recommended: false,
       }
     })
@@ -2259,14 +2301,40 @@ Write the note in two to four sentences: what the phrase means in this answer, a
   }
 
   /**
-   * Adds a quantization from Hugging Face to the local catalog, pinned to the repository's
-   * current commit; adding one again moves it to the newest. It downloads when first selected.
+   * Adds a quantization from Hugging Face to the local models, pinned to the repository's current
+   * commit, and downloads it in the background, its progress in `modelDownloads`. Adding one again
+   * moves it to the newest commit and retries a download an error stopped.
    */
   async addLocalModel(id: string) {
+    if (this.#downloads.get(id)?.status.kind === "progress") return
     const repo = id.slice(ADDED_MODEL_PREFIX.length, id.lastIndexOf(":"))
     const spec = (await hubModel(repo)).quants.find((quant) => quant.id === id)
     if (!spec) throw new Error("The repository no longer publishes that quantization.")
     await this.#saveAddedModels([...this.models.added.filter((model) => model.id !== id), spec])
+    const abort = new AbortController()
+    const download = {
+      status: localLoadStatus({ phase: "download", percent: 0 }),
+      abort,
+      done: Promise.resolve(),
+    }
+    this.#downloads.set(id, download)
+    this.#notify({ type: "status" })
+    download.done = ensureLocalGguf(spec, {
+      signal: abort.signal,
+      onProgress: (progress) => {
+        download.status = localLoadStatus(progress)
+        this.#notify({ type: "status" })
+      },
+    }).then(
+      () => {
+        this.#downloads.delete(id)
+      },
+      (error) => {
+        if (abort.signal.aborted) this.#downloads.delete(id)
+        else download.status = { kind: "error", label: describeError(error) }
+      },
+    )
+    void download.done.finally(() => this.#notify({ type: "status" }))
   }
 
   async #saveAddedModels(added: LocalModelSpec[]) {
@@ -2334,8 +2402,10 @@ Write the note in two to four sentences: what the phrase means in this answer, a
     for (const { id } of this.permissions.pending) this.permissions.respond(id, false)
     this.models.cancelPrepare()
     this.models.cancelSelection()
+    for (const download of this.#downloads.values()) download.abort.abort()
     await Promise.allSettled([
       ...this.#runtimes.map((runtime) => runtime.dispose()),
+      ...[...this.#downloads.values()].map((download) => download.done),
       this.models.waitForSelection(),
     ])
     await this.models.stop()

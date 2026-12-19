@@ -72,6 +72,7 @@ const SNAPSHOT: DesktopSnapshot = {
   paneAxis: "row",
   stats: undefined,
   modelLoad: null,
+  modelDownloads: {},
   subagents: [],
   agentsPanelVisible: true,
   terminal: false,

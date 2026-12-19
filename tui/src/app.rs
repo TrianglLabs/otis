@@ -771,7 +771,7 @@ impl App {
                     cpu_offload: bool,
                     context_length: u64,
                     memory_bytes: f64,
-                    added: bool,
+                    downloaded: bool,
                     recommended: bool,
                 }
                 #[derive(Deserialize)]
@@ -813,7 +813,7 @@ impl App {
                         key: q.id,
                         label: q.quant,
                         detail: format!("{best}{download} · {fit}"),
-                        active: q.added,
+                        active: q.downloaded,
                         disabled: !q.fits,
                         ..Row::default()
                     }
@@ -826,7 +826,7 @@ impl App {
             }
             Reply::Added => {
                 self.overlay = None;
-                self.tell("Added. Choose it in /model, which downloads it.", false);
+                self.tell("Downloading; the footer shows how far. Then it is in /model.", false);
             }
             Reply::Llama => {
                 #[derive(Deserialize)]
@@ -1296,7 +1296,7 @@ impl App {
                         self.open_loading(kind, title, method, args, Reply::Quants);
                     }
                     PickerKind::Quants => {
-                        self.tell(format!("Adding {}…", row.label), false);
+                        self.tell(format!("Getting {}…", row.label), false);
                         self.call("addLocalModel", vec![json!(row.key)], Reply::Added);
                     }
                     // A build is downloaded and checked before it replaces the running one.
@@ -1874,6 +1874,10 @@ impl App {
             ));
         } else if let Some(error) = &status.model_error {
             left.push(Span::styled(format!(" · {error}"), Style::new().fg(theme.pink)));
+        }
+        for download in status.model_downloads.values() {
+            let color = if download.kind == "error" { theme.pink } else { theme.accent_ink };
+            left.push(Span::styled(format!(" · {}", download.label), Style::new().fg(color)));
         }
         if status.needs_workspace {
             left.push(Span::styled(

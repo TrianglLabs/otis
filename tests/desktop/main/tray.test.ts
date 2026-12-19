@@ -130,6 +130,7 @@ function statusFixture(overrides: Partial<DesktopStatus> = {}): DesktopStatus {
     paneAxis: "row",
     stats: undefined,
     modelLoad: null,
+    modelDownloads: {},
     subagents: [],
     freshAchievements: [],
     agentsPanelVisible: true,
