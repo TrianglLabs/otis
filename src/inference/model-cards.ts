@@ -153,23 +153,6 @@ export const LOCAL_MODEL_CARDS: Readonly<Record<string, LocalModelCard>> = {
     ],
     source: `${HF}Qwen/Qwen4-35B-A3B`,
   },
-  "openai/gpt-oss-20b": {
-    author: "OpenAI",
-    summary:
-      "21B mixture of experts with 3.6B active, text only, with a 128K context and OpenAI's " +
-      "published MXFP4 weights.",
-    bestAt: [
-      "Agent tasks and tool use, which OpenAI calls out, with low, medium, and high effort",
-      "Low latency on modest hardware, OpenAI's stated target for the 20B size",
-      "Debugging, since the full chain of thought is exposed",
-    ],
-    worstAt: [
-      "No image input",
-      "Showing its reasoning to end users, which OpenAI advises against",
-      "High-reasoning work, where OpenAI points to the 120B sibling instead",
-    ],
-    source: `${HF}openai/gpt-oss-20b`,
-  },
   "google/gemma-4-26B-A4B-it": {
     author: "Google DeepMind",
     summary:
@@ -221,6 +204,44 @@ export const LOCAL_MODEL_CARDS: Readonly<Record<string, LocalModelCard>> = {
       "Thinking is on or off only, with no effort levels",
     ],
     source: `${HF}google/gemma-4-31B-it`,
+  },
+  "meta-models/Muse-Glimmer-1.5-30B": {
+    author: "Meta",
+    summary:
+      "30B dense Muse Glimmer with a perception encoder for image input, Meta's " +
+      "quantization-aware INT4 weights, and a 1M context.",
+    bestAt: [
+      "Agentic coding: Meta reports 74.1 on DeepSWE and 34.9 on Terminal-Bench 4.1, ahead of " +
+        "Qwen4 35B A3B on both",
+      "Local agents: multi-step planning, tool calls, and failure recovery, which Meta built it for",
+      "Screens and charts, measured on OSWorld and Chartography",
+      "Short reasoning: 66K output tokens per Artificial Analysis task, to Qwen4 35B A3B's 205K",
+    ],
+    worstAt: [
+      "Knowledge questions, where Meta's AA-Omniscience score is below zero",
+      "Speed: all 30B parameters run for every token",
+      "Thinking cannot be turned off; low is the least effort",
+    ],
+    source: `${HF}meta-models/Muse-Glimmer-1.5-30B`,
+  },
+  "mistralai/NemoChonk-Nano-95B-A7B-Preview": {
+    author: "Mistral AI",
+    summary:
+      "Mistral 5 Nano Preview: a 95B mixture of experts with 6.7B active, pretrained with " +
+      "NVIDIA, with image input and a 1M context.",
+    bestAt: [
+      "Agentic work: Mistral reports 32.8 on Terminal-Bench 4.1 and 70.2 on AutomationBench, " +
+        "ahead of Qwen4 35B A3B and Qwen3.8 Flash Next on both",
+      "Few hallucinations: 82.4 on AA-Omniscience non-hallucination",
+      "Multilingual text in about 50 languages",
+      "Long contexts: eight of its forty blocks attend, so 1M tokens cache about 10 GiB",
+    ],
+    worstAt: [
+      "Memory: a 55 GB download, and every expert stays loaded",
+      "Knowledge recall: 19.7 on AA-Omniscience accuracy, behind Qwen3.8 Flash Next",
+      "A preview release; thinking cannot be turned off, and low is the least effort",
+    ],
+    source: `${HF}mistralai/NemoChonk-Nano-95B-A7B-Preview`,
   },
   "zai-org/GLM-5.3": {
     author: "Z.ai",

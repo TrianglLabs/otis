@@ -70,10 +70,11 @@ const QWEN4 = "Qwen/Qwen4-35B-A3B"
 const GLM = "zai-org/GLM-5.3"
 const ORNITH = "ornith-ai/Ornith-1.5-9B"
 const GEMMA = "google/gemma-4-12B-it"
-const GPT_OSS = "openai/gpt-oss-20b"
 const GEMMA_A4B = "google/gemma-4-26B-A4B-it"
 const GEMMA_31B = "google/gemma-4-31B-it"
 const INKLING = "thinkingmachines/Inkling-2-Mini"
+const GLIMMER = "meta-models/Muse-Glimmer-1.5-30B"
+const NEMOCHONK = "mistralai/NemoChonk-Nano-95B-A7B-Preview"
 
 const tempDirectories: string[] = []
 
@@ -115,17 +116,17 @@ describe("model picker catalog", () => {
     [16, [ORNITH, GEMMA]],
     [18, [ORNITH, GEMMA]],
     [24, [LFM_24B]],
-    [32, [LFM_24B]],
-    // Qwen4 35B A3B fits a 36 GiB working set at 64K because its 11.5 GB n-gram table stays on
-    // disk; Qwen3.8 27B, below it in preference, needs 23.43 GiB.
-    [36, [QWEN4]],
-    [48, [QWEN4]],
-    [64, [QWEN4]],
-    [96, [QWEN4]],
-    [128, [FLASH]],
-    [192, [FLASH]],
-    [256, [FLASH]],
-    [384, [FLASH]],
+    // Muse Glimmer 1.5 needs 18.18 GiB at 64K, inside a 32 GiB Mac's 21.33 GiB working set.
+    [32, [GLIMMER]],
+    [36, [GLIMMER]],
+    [48, [GLIMMER]],
+    [64, [GLIMMER]],
+    // NemoChonk needs 53.22 GiB, and ranks above Qwen3.8 Flash Next in less memory.
+    [96, [NEMOCHONK]],
+    [128, [NEMOCHONK]],
+    [192, [NEMOCHONK]],
+    [256, [NEMOCHONK]],
+    [384, [NEMOCHONK]],
     [512, [GLM]],
     [1024, [GLM]],
   ])("stars models that fit the Metal working set of a %d GiB Mac on macOS 15 at 64K", async (ramGiB, ids) => {
@@ -155,12 +156,12 @@ describe("model picker catalog", () => {
   it.each([
     [16, [ORNITH, GEMMA]],
     [24, [LFM_24B]],
-    [32, [QWEN4]],
-    [36, [QWEN4]],
-    [48, [QWEN4]],
-    [96, [QWEN4]],
-    [128, [FLASH]],
-    [384, [FLASH]],
+    [32, [GLIMMER]],
+    [36, [GLIMMER]],
+    [48, [GLIMMER]],
+    [96, [NEMOCHONK]],
+    [128, [NEMOCHONK]],
+    [384, [NEMOCHONK]],
     [512, [GLM]],
   ])("stars models that fit the 78% working set of a %d GiB Mac on macOS 26 at 64K", async (ramGiB, ids) => {
     const hardware = await macHardware(ramGiB, 0, "25.0.0")
@@ -172,16 +173,16 @@ describe("model picker catalog", () => {
         (hardware.gpuMemoryBytes ?? 0) - GIBIBYTE,
       )
     }
-    // The measured working set of this 36 GiB M4 Max (macOS 27.0) stars Qwen4 35B A3B.
+    // The measured working set of this 36 GiB M4 Max (macOS 27.0) stars Muse Glimmer 1.5.
     if (ramGiB !== 36) return
     const measured = await macHardware(36, 0, "27.0.0")
     expect(measured.gpuMemoryBytes).toBe(30_150_672_384)
-    await expect(recommendedIds(measured)).resolves.toEqual([QWEN4])
+    await expect(recommendedIds(measured)).resolves.toEqual([GLIMMER])
   })
 
-  it("stars a GPU-resident model on a 96 GiB Mac once iogpu.wired_limit_mb is raised", async () => {
-    await expect(recommendedIds(await macHardware(96))).resolves.toEqual([QWEN4])
-    await expect(recommendedIds(await macHardware(96, 86_016))).resolves.toEqual([FLASH])
+  it("stars a GPU-resident model on a 64 GiB Mac once iogpu.wired_limit_mb is raised", async () => {
+    await expect(recommendedIds(await macHardware(64))).resolves.toEqual([GLIMMER])
+    await expect(recommendedIds(await macHardware(64, 57_344))).resolves.toEqual([NEMOCHONK])
   })
 
   it.each([
@@ -198,7 +199,7 @@ describe("model picker catalog", () => {
 
   it.each([
     // Nothing fits 4 GiB whole, so the host-bandwidth order applies with CPU offload.
-    [4, [FLASH]],
+    [4, [NEMOCHONK]],
     [6, [LFM]],
     [8, [LFM]],
     [12, [ORNITH, GEMMA]],
@@ -206,15 +207,15 @@ describe("model picker catalog", () => {
     [14, [ORNITH, GEMMA]],
     [15, [SALUKI]],
     [16, [LFM_24B]],
-    [20, [LFM_24B]],
-    [24, [QWEN4]],
-    [32, [QWEN4]],
-    [48, [QWEN4]],
-    [64, [QWEN4]],
-    [80, [QWEN4]],
-    [96, [FLASH]],
-    [192, [FLASH]],
-    [256, [FLASH]],
+    [20, [GLIMMER]],
+    [24, [GLIMMER]],
+    [32, [GLIMMER]],
+    [48, [GLIMMER]],
+    [64, [NEMOCHONK]],
+    [80, [NEMOCHONK]],
+    [96, [NEMOCHONK]],
+    [192, [NEMOCHONK]],
+    [256, [NEMOCHONK]],
     [384, [GLM]],
     [1024, [GLM]],
   ])("budgets the full footprint in %d GiB dedicated VRAM", async (gpuGiB, ids) => {
@@ -224,13 +225,13 @@ describe("model picker catalog", () => {
   it.each([
     32, 64, 128, 256, 1024,
   ])("keeps the 24 GiB GPU recommendation stable with %d GiB host RAM", async (ramGiB) => {
-    await expect(recommendedIds(linuxHardware(ramGiB, 24))).resolves.toEqual([QWEN4])
+    await expect(recommendedIds(linuxHardware(ramGiB, 24))).resolves.toEqual([GLIMMER])
   })
 
   it.each([
     8, 16, 32,
   ])("keeps a GPU-resident recommendation independent of %d GiB host RAM", async (ramGiB) => {
-    await expect(recommendedIds(linuxHardware(ramGiB, 96))).resolves.toEqual([FLASH])
+    await expect(recommendedIds(linuxHardware(ramGiB, 96))).resolves.toEqual([NEMOCHONK])
   })
 
   it("keeps the 27B and 31B models selectable on 16 GiB RAM with a 20 GiB card", async () => {
@@ -242,14 +243,14 @@ describe("model picker catalog", () => {
       (item): item is LocalPickerChoice => item.kind === "model" && item.provider === "local",
     )
     expect(local.map((item) => item.id)).toEqual([
-      LFM_24B,
+      GLIMMER,
       QWEN4,
       QWEN,
+      LFM_24B,
       SALUKI,
       ORNITH,
       GEMMA,
       LFM,
-      GPT_OSS,
       GEMMA_A4B,
       INKLING,
       GEMMA_31B,
@@ -265,14 +266,14 @@ describe("model picker catalog", () => {
 
   it("includes weights, 64K cache, runtime buffers, and headroom at the VRAM boundary", async () => {
     const hardware = linuxHardware(64, 24)
-    const model = findLocalModel(QWEN4)
-    if (!model) throw new Error("missing Qwen4 catalog entry")
+    const model = findLocalModel(GLIMMER)
+    if (!model) throw new Error("missing Glimmer catalog entry")
     const boundary =
       memoryRequiredFor(model, 65_536) + inferenceMemoryBudget(hardware).deviceHeadroomBytes
     await expect(recommendedIds({ ...hardware, gpuMemoryBytes: boundary })).resolves.toEqual([
-      QWEN4,
+      GLIMMER,
     ])
-    // A byte short, and Qwen3.8 27B, next in preference, needs more still.
+    // A byte short, and the Qwen4 35B A3B and Qwen3.8 27B that follow it need more still.
     await expect(recommendedIds({ ...hardware, gpuMemoryBytes: boundary - 1 })).resolves.toEqual([
       LFM_24B,
     ])
@@ -296,12 +297,12 @@ describe("model picker catalog", () => {
         env: { platform: "linux", arch: "x64", totalMemoryBytes: 64 * GIBIBYTE },
         nvidiaSmi: async () => nvidiaOutput,
       })
-    // Equal combined VRAM, but two devices need 2 GiB rather than 1 GiB of headroom, and Qwen4
-    // 35B A3B's 22.86 GiB at 64K fits between the two.
-    const single = await probe("0, GPU-0, NVIDIA GPU, 25000\n")
-    const dual = await probe("0, GPU-0, NVIDIA GPU, 12500\n1, GPU-1, NVIDIA GPU, 12500\n")
+    // Equal combined VRAM, but two devices need 2 GiB rather than 1 GiB of headroom, and Muse
+    // Glimmer 1.5's 18.18 GiB at 64K fits between the two.
+    const single = await probe("0, GPU-0, NVIDIA GPU, 20000\n")
+    const dual = await probe("0, GPU-0, NVIDIA GPU, 10000\n1, GPU-1, NVIDIA GPU, 10000\n")
     expect(single.gpuMemoryBytes).toBe(dual.gpuMemoryBytes)
-    await expect(recommendedIds(single)).resolves.toEqual([QWEN4])
+    await expect(recommendedIds(single)).resolves.toEqual([GLIMMER])
     await expect(recommendedIds(dual)).resolves.toEqual([LFM_24B])
   })
 
@@ -321,14 +322,15 @@ describe("model picker catalog", () => {
   it.each([
     [8, [LFM]],
     [12, [ORNITH, GEMMA]],
-    // gpt-oss holds 64K in the 14 GiB host budget; LFM2.5 24B A2B needs 15 GiB and Gemma 4
-    // 26B A4B 18 GiB.
-    [16, [GPT_OSS]],
-    [24, [GPT_OSS, LFM_24B, GEMMA_A4B]],
+    // LFM2.5 24B A2B needs 15 GiB at 64K and Gemma 4 26B A4B 18 GiB, beyond the 14 GiB host
+    // budget.
+    [16, [ORNITH, GEMMA]],
+    [24, [LFM_24B, GEMMA_A4B]],
     // Qwen4 35B A3B runs 3B active per token and keeps its n-gram table on disk.
     [32, [QWEN4]],
-    [128, [FLASH]],
-    [1024, [FLASH]],
+    // NemoChonk runs 7B active per token.
+    [64, [NEMOCHONK]],
+    [1024, [NEMOCHONK]],
   ])("prefers mixtures of experts and small dense models on a CPU-only host with %d GiB RAM", async (ramGiB, ids) => {
     // Stale GPU metadata must not constrain CPU recommendations.
     const hardware: HardwareProbe = { ...linuxHardware(ramGiB, 1), backend: "cpu" }
@@ -348,18 +350,44 @@ describe("model picker catalog", () => {
       unifiedMemory: true,
       gpuVendor,
     })
-    // Qwen4 35B A3B leads both orders, so the Intel machine shows its CPU order a size down.
+    // At 24 GiB the CPU order stars its mixture-of-experts group, and the GPU order the dense
+    // Muse Glimmer 1.5 that it leaves out.
     await expect(
       recommendedIds({ ...unified("intel"), totalMemoryBytes: 24 * GIBIBYTE }),
-    ).resolves.toEqual([GPT_OSS, LFM_24B, GEMMA_A4B])
+    ).resolves.toEqual([LFM_24B, GEMMA_A4B])
     await expect(
       recommendedIds({ ...unified("amd"), totalMemoryBytes: 24 * GIBIBYTE }),
-    ).resolves.toEqual([LFM_24B])
+    ).resolves.toEqual([GLIMMER])
+  })
+
+  it("lists no model newer than the last upstream build for an Intel Mac", async () => {
+    const localIds = async (hardware: HardwareProbe) =>
+      (await listModelPickerItems({ hardware, dataDirectory: await tempDir() }))
+        .filter((item) => item.kind === "model" && item.provider === "local")
+        .map((item) => item.id)
+    const intelMac: HardwareProbe = {
+      platform: "darwin",
+      arch: "x64",
+      totalMemoryBytes: 192 * GIBIBYTE,
+      backend: "cpu",
+      unifiedMemory: false,
+      gpuCount: 0,
+    }
+    const intel = await localIds(intelMac)
+    expect(intel).toContain(QWEN4)
+    expect(intel).not.toContain(GLIMMER)
+    expect(intel).not.toContain(NEMOCHONK)
+    // NemoChonk leads the CPU order, so the star falls through to the next model it can run.
+    await expect(recommendedIds(intelMac)).resolves.toEqual([FLASH])
+    // The same memory on Linux runs the current build, which has both.
+    const linux = await localIds({ ...intelMac, platform: "linux" })
+    expect(linux).toContain(GLIMMER)
+    expect(linux).toContain(NEMOCHONK)
   })
 
   it("uses the CPU preference order when a Vulkan device does not report VRAM", async () => {
     await expect(recommendedIds(linuxHardware(32))).resolves.toEqual([QWEN4])
-    await expect(recommendedIds(linuxHardware(24))).resolves.toEqual([GPT_OSS, LFM_24B, GEMMA_A4B])
+    await expect(recommendedIds(linuxHardware(24))).resolves.toEqual([LFM_24B, GEMMA_A4B])
   })
 
   it("does not recommend when nothing fits 4 GiB of unified memory", async () => {
@@ -371,7 +399,7 @@ describe("model picker catalog", () => {
     2 * GIBIBYTE,
   ])("falls back to the CPU preference order when %d bytes of VRAM hold no model", async (gpuMemoryBytes) => {
     await expect(recommendedIds({ ...linuxHardware(64, 24), gpuMemoryBytes })).resolves.toEqual([
-      QWEN4,
+      NEMOCHONK,
     ])
   })
 
@@ -426,7 +454,8 @@ describe("model picker catalog", () => {
       )
       if (!row) throw new Error("missing picker row")
       expect(isSelectablePickerItem(row)).toBe(true)
-      expect(row.recommended).toBe(gpuGiB === 32)
+      // Muse Glimmer 1.5 holds both cards whole and ranks above Qwen4.
+      expect(row.recommended).toBe(false)
       // Ten cached layers at 2 KiB a token: 32 GiB holds 442K of context beside the weights.
       expect(row.contextLength).toBe(gpuGiB === 32 ? 452_608 : 65_536)
       expect(row.availabilityLabel).toContain(
@@ -551,7 +580,9 @@ describe("model picker catalog", () => {
       items.slice(1, 1 + LOCAL_MODELS.length).map((item) => ("id" in item ? item.id : undefined)),
     ).toEqual([
       GLM,
+      NEMOCHONK,
       FLASH,
+      GLIMMER,
       QWEN4,
       QWEN,
       LFM_24B,
@@ -559,7 +590,6 @@ describe("model picker catalog", () => {
       ORNITH,
       GEMMA,
       LFM,
-      GPT_OSS,
       GEMMA_A4B,
       INKLING,
       GEMMA_31B,
@@ -597,7 +627,7 @@ describe("model picker catalog", () => {
 
   it("keeps a downloaded over-budget model listed when included, with selection unavailable", async () => {
     const directory = await tempDir()
-    const cached = LOCAL_MODELS.find((model) => model.id === "openai/gpt-oss-20b")
+    const cached = LOCAL_MODELS.find((model) => model.id === LFM_24B)
     if (!cached) throw new Error("missing catalog entry")
     await cacheFiles(cached, directory)
 
@@ -685,7 +715,7 @@ describe("model picker catalog", () => {
 
   it("marks local models that are already on disk", async () => {
     const directory = await tempDir()
-    const cached = LOCAL_MODELS.find((model) => model.id === "openai/gpt-oss-20b")
+    const cached = LOCAL_MODELS.find((model) => model.id === LFM_24B)
     if (!cached) throw new Error("missing catalog entry")
     await cacheFiles(cached, directory)
 
@@ -732,21 +762,19 @@ describe("model picker catalog", () => {
       hardware: ample,
       dataDirectory: await tempDir(),
       loadStatus: {
-        modelId: "local:openai/gpt-oss-20b",
+        modelId: `local:${LFM_24B}`,
         status: { label: "Downloading 47%", kind: "progress" },
       },
     })
     const local = items.filter(
       (item): item is LocalPickerChoice => item.kind === "model" && item.provider === "local",
     )
-    expect(local.find((item) => item.id === "openai/gpt-oss-20b")?.status).toEqual({
+    expect(local.find((item) => item.id === LFM_24B)?.status).toEqual({
       label: "Downloading 47%",
       kind: "progress",
     })
     expect(
-      local
-        .filter((item) => item.id !== "openai/gpt-oss-20b")
-        .every((item) => item.status === undefined),
+      local.filter((item) => item.id !== LFM_24B).every((item) => item.status === undefined),
     ).toBe(true)
   })
 
@@ -800,9 +828,7 @@ describe("model picker catalog", () => {
     expect(items.some((item) => item.kind === "header" && item.id === "header-fireworks")).toBe(
       false,
     )
-    expect(items.some((item) => item.kind !== "header" && item.id === "openai/gpt-oss-20b")).toBe(
-      true,
-    )
+    expect(items.some((item) => item.kind !== "header" && item.id === LFM_24B)).toBe(true)
   })
 
   it("groups hosted rows per provider in catalog order and only lists providers with a key", async () => {
@@ -950,13 +976,13 @@ describe("model picker catalog", () => {
       hardware: ample,
       dataDirectory: await tempDir(),
       currentProvider: "pair",
-      currentModel: "openai/gpt-oss-20b",
+      currentModel: LFM_24B,
       currentPairEngine: "ollama",
       pairModels: [
         {
           provider: "pair",
-          id: "openai/gpt-oss-20b",
-          displayName: "gpt-oss 20B",
+          id: LFM_24B,
+          displayName: "LFM2.5 24B A2B",
           baseURL: "http://127.0.0.1:11434",
           engine: "ollama",
           nativeContextLength: 262_144,
@@ -967,14 +993,12 @@ describe("model picker catalog", () => {
 
     expect(
       items.find(
-        (item) =>
-          item.kind === "model" && item.provider === "local" && item.id === "openai/gpt-oss-20b",
+        (item) => item.kind === "model" && item.provider === "local" && item.id === LFM_24B,
       ),
     ).toMatchObject({ active: false })
     expect(
       items.find(
-        (item) =>
-          item.kind === "model" && item.provider === "pair" && item.id === "openai/gpt-oss-20b",
+        (item) => item.kind === "model" && item.provider === "pair" && item.id === LFM_24B,
       ),
     ).toMatchObject({ active: true })
   })
@@ -1186,10 +1210,11 @@ describe("model picker catalog", () => {
       [FLASH]: "Est. 256K",
       [QWEN4]: "Est. 1M",
       [LFM_24B]: "Est. 128K",
-      [GPT_OSS]: "Est. 128K",
       [GEMMA_A4B]: "Est. 256K",
       [INKLING]: "Est. 1M",
       [GEMMA_31B]: "Est. 256K",
+      [GLIMMER]: "Est. 1M",
+      [NEMOCHONK]: "Est. 1M",
     })
   })
 
@@ -1203,7 +1228,6 @@ describe("model picker catalog", () => {
     )
     expect(local.map((item) => item.id)).toEqual([
       QWEN4,
-      GPT_OSS,
       LFM_24B,
       GEMMA_A4B,
       ORNITH,
@@ -1213,6 +1237,7 @@ describe("model picker catalog", () => {
       SALUKI,
       INKLING,
       GEMMA_31B,
+      GLIMMER,
     ])
     expect(local[0]).toMatchObject({ recommended: true, available: true })
   })
@@ -1309,6 +1334,10 @@ describe("model vendors", () => {
     expect(vendor("accounts/fireworks/models/gpt-oss-120b", "gpt-oss 120B")?.id).toBe("openai")
     // A local server's tag, and usage kept by display name alone.
     expect(vendor("qwen3:32b", "qwen3:32b")?.id).toBe("qwen")
+    // oMLX lists its MLX conversions by bare name, with no organization.
+    const nemochonk = "NemoChonk-Nano-95B-A7B-Preview-oQ4e-mtp"
+    expect(vendor(nemochonk, nemochonk)?.id).toBe("mistral")
+    expect(vendor("Muse-Glimmer-1.5-30B-oQ4e", "Muse-Glimmer-1.5-30B-oQ4e")?.id).toBe("meta")
     expect(vendor(undefined, "Claude Sonnet 5.5")?.id).toBe("anthropic")
     expect(vendor(undefined, "Inkling 2 Mini")?.id).toBe("thinkingmachines")
     expect(vendor(undefined, "Gemma 4 31B")?.id).toBe("google")

@@ -797,7 +797,7 @@ describe("runHeadlessCommand", () => {
   })
 
   it("passes the command cancellation signal into local model startup", async () => {
-    mocks.loadLocalSettings.mockResolvedValue({ model: "openai/gpt-oss-20b" })
+    mocks.loadLocalSettings.mockResolvedValue({ model: "LiquidAI/LFM2.5-24B-A2B" })
     mocks.streamChat.mockImplementationOnce(async function* () {
       yield { type: "text_delta", text: "local answer" }
     })
@@ -807,7 +807,7 @@ describe("runHeadlessCommand", () => {
 
     expect(exitCode).toBe(0)
     expect(mocks.ensureLocalServing).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "openai/gpt-oss-20b" }),
+      expect.objectContaining({ id: "LiquidAI/LFM2.5-24B-A2B" }),
       expect.anything(),
       expect.anything(),
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
@@ -901,7 +901,7 @@ describe("runHeadlessCommand", () => {
   })
 
   it("interrupts local startup and stops the runtime on SIGINT", async () => {
-    mocks.loadLocalSettings.mockResolvedValue({ model: "openai/gpt-oss-20b" })
+    mocks.loadLocalSettings.mockResolvedValue({ model: "LiquidAI/LFM2.5-24B-A2B" })
     let startupSignal: AbortSignal | undefined
     mocks.ensureLocalServing.mockImplementation(
       (_spec, _fit, _hardware, options) =>

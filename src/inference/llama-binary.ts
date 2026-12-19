@@ -1,73 +1,75 @@
 import type { CudaVersion, HardwareBackend } from "./hardware.js"
 
-const LLAMA_CPP_RELEASE_TAG = "b12977"
+const LLAMA_CPP_RELEASE_TAG = "b13489"
 /** Upstream's last CUDA 13.4 build, for R615 drivers, which CUDA 13.5's R620 branch excludes. */
 const CUDA_13_4_RELEASE_TAG = "b11438"
+/** Upstream's last Intel macOS build; later releases build macOS for arm64 only. */
+const MACOS_X64_RELEASE_TAG = "b13171"
 
 const LLAMA_CPP_ASSETS: Record<string, LlamaCppAssetMetadata> = {
-  "llama-b12977-bin-macos-arm64.tar.gz": {
-    size: 17_066_377,
-    sha256: "3eca6041c3a4e1a42c56136c34b88c55f5dc52028b8947f3e688548de1d7b1c9",
+  "llama-b13489-bin-macos-arm64.tar.gz": {
+    size: 17_850_223,
+    sha256: "c0693550a7d4fb29dea809dbc8ff76a7b3ea582229b7c1f16d79e354eead0649",
   },
-  "llama-b12977-bin-macos-x64.tar.gz": {
-    size: 12_780_508,
-    sha256: "3c8fd1a9910907f13bb47481499222bad2ad47d23772347cb1c16663ace83a0f",
+  "llama-b13489-bin-ubuntu-arm64.tar.gz": {
+    size: 20_201_909,
+    sha256: "d1112d37e5e2d39cfd388bf035539dbcb1289a05ab3c79e144a7edcadf8876df",
   },
-  "llama-b12977-bin-ubuntu-arm64.tar.gz": {
-    size: 19_314_037,
-    sha256: "529eec8ca95e3efda5bfe0adc5d9b14ea034dfeb43d6916028f75e74aa071b8d",
+  "llama-b13489-bin-ubuntu-vulkan-arm64.tar.gz": {
+    size: 24_749_852,
+    sha256: "5dd185dc55ab3db7c278bc2d0350fa5c18c581465ce3d0806cc68a949852666b",
   },
-  "llama-b12977-bin-ubuntu-vulkan-arm64.tar.gz": {
-    size: 29_302_450,
-    sha256: "de471cf4f19b56cf41e08ea224ab821977a5d04073e493719e1b37fea0148611",
+  "llama-b13489-bin-ubuntu-vulkan-x64.tar.gz": {
+    size: 29_358_449,
+    sha256: "273b092ba7299bb968ffe004798f441852861f528af8000c79830cde172c7714",
   },
-  "llama-b12977-bin-ubuntu-vulkan-x64.tar.gz": {
-    size: 36_505_403,
-    sha256: "0c594d3959fc30b3bec61f7a6a488552bc78d97f3793ebd9e96400a4c168381a",
+  "llama-b13489-bin-ubuntu-x64.tar.gz": {
+    size: 24_789_708,
+    sha256: "80644bc12ebec962006cc863ffa85656ea457238023c82dc5a9a810970e72584",
   },
-  "llama-b12977-bin-ubuntu-x64.tar.gz": {
-    size: 23_770_604,
-    sha256: "59087e9af2e630a53bc41949c297b69a34d8c2b5aa6b60e1aa1fe11804d0a76b",
+  "llama-b13489-bin-ubuntu-cuda-12.8-x64.tar.gz": {
+    size: 253_899_272,
+    sha256: "fd516abf3b9074d71195a0f6c920f7b2649a1aebcbc7e4a7c2cf6d7389d00dfe",
   },
-  "llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz": {
-    size: 229_754_183,
-    sha256: "894a5a682bf6dd95782b2f3225da8eb042ec99dc1d934b0d6d8ac1088a2b9ef9",
+  "llama-b13489-bin-ubuntu-cuda-13.5-x64.tar.gz": {
+    size: 238_047_003,
+    sha256: "80f0abc7ec1fe82a02ebff3a8ae2fa9aac114562f1a86003c28c80bc4a249d4e",
   },
-  "llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz": {
-    size: 233_670_050,
-    sha256: "2681e4e0c6ce86cd6ff90130b830a8afbeeb8da66ecb31003c22fd9b3e12b043",
+  "llama-b13489-bin-ubuntu-cuda-13.5-arm64.tar.gz": {
+    size: 233_269_745,
+    sha256: "1a125829df41146b169c491c5dcd9042af08946028b2a90bf67bcacefbed370c",
   },
-  "llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz": {
-    size: 228_562_021,
-    sha256: "add44c88a3ba71f6738f7d8532786d1281a93606410e6e1cd53dd219828e0ca1",
+  "llama-b13489-bin-win-cpu-arm64.zip": {
+    size: 15_528_206,
+    sha256: "13ae617297a808b94361c0878f76c542adebdfa22db366c0f30ee29c3192d215",
   },
-  "llama-b12977-bin-win-cpu-arm64.zip": {
-    size: 13_533_655,
-    sha256: "623c2062368a14660c16d837c6b9c71e36981f21ed0bb80e226ac631552f0782",
+  "llama-b13489-bin-win-cpu-x64.zip": {
+    size: 27_699_450,
+    sha256: "1ab2ff207bf1edd28c5703a7a006075deb8a50667a0bc90b6472772863bfa8a2",
   },
-  "llama-b12977-bin-win-cpu-x64.zip": {
-    size: 25_598_865,
-    sha256: "1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8",
+  "llama-b13489-bin-win-vulkan-arm64.zip": {
+    size: 19_201_095,
+    sha256: "f556635c6655f48a096ba1bb67cf321e49e5d83dcde9983d454b77644891738f",
   },
-  "llama-b12977-bin-win-vulkan-arm64.zip": {
-    size: 26_096_892,
-    sha256: "11536dfbebeeecb78a628d7d25cc21cc620f685e90d1493b8cbf334078f79563",
+  "llama-b13489-bin-win-vulkan-x64.zip": {
+    size: 31_021_227,
+    sha256: "62464300050f537e665986b54210ea7018cb3069a632ad09218221598a8649eb",
   },
-  "llama-b12977-bin-win-vulkan-x64.zip": {
-    size: 38_599_391,
-    sha256: "7eb25d19b6279242eadcd6bca45a1ffb2660b7de7fe074014ae6e2dc739c511f",
+  "llama-b13489-bin-win-cuda-12.4-x64.zip": {
+    size: 407_531_303,
+    sha256: "9b5fdb49b571acef613ba2bbb1db9afb2a803bbfcec23a2272cfdf360063feb0",
   },
-  "llama-b12977-bin-win-cuda-12.4-x64.zip": {
-    size: 375_547_503,
-    sha256: "0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591",
+  "llama-b13489-bin-win-cuda-13.5-x64.zip": {
+    size: 240_125_921,
+    sha256: "cc709e3456156fa67d951a5b745989fd89dfa738ffdaa4fdadba1c80bbf4375f",
   },
-  "llama-b12977-bin-win-cuda-13.5-x64.zip": {
-    size: 234_761_095,
-    sha256: "9498ee96fc0f1864422d0d9cc82edb0d5e604e3dc1b4dc80560d356a5d623a6e",
+  "llama-b13489-bin-win-cuda-13.5-arm64.zip": {
+    size: 227_202_144,
+    sha256: "2baf46ea7386ba0fdf16460ebbd7f0e005737cb7a86fa9793325b136de5c89f9",
   },
-  "llama-b12977-bin-win-cuda-13.5-arm64.zip": {
-    size: 221_886_813,
-    sha256: "fa95776ed7ee6ddcec7d795f67a41f6d93e021c6e82b1b3d68dfc81d66429444",
+  "llama-b13171-bin-macos-x64.tar.gz": {
+    size: 12_864_698,
+    sha256: "bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86",
   },
   "llama-b11438-bin-ubuntu-cuda-13.4-x64.tar.gz": {
     size: 152_519_019,
@@ -94,26 +96,26 @@ const LLAMA_CPP_ASSETS: Record<string, LlamaCppAssetMetadata> = {
 const CUDA_RUNTIME_ARCHIVES: Record<string, LlamaCppArchive> = {
   "linux-12.8-x64": cudaRuntimeArchive(
     LLAMA_CPP_RELEASE_TAG,
-    "cudart-llama-b12977-bin-ubuntu-cuda-12.8-x64.tar.gz",
+    "cudart-llama-b13489-bin-ubuntu-cuda-12.8-x64.tar.gz",
     {
-      size: 594_373_580,
-      sha256: "55bdcd57443b431f9397a7256dc9d292ceb9b001e452405be0d72662bc948964",
+      size: 594_373_585,
+      sha256: "9d438ae3f734860ef512a60695941c4094c5822a3f393c43c159011cd8bf67d6",
     },
   ),
   "linux-13.5-x64": cudaRuntimeArchive(
     LLAMA_CPP_RELEASE_TAG,
-    "cudart-llama-b12977-bin-ubuntu-cuda-13.5-x64.tar.gz",
+    "cudart-llama-b13489-bin-ubuntu-cuda-13.5-x64.tar.gz",
     {
-      size: 444_080_262,
-      sha256: "3be25df1d65371c4d7bba014ed12b8c4f2fcc557c3df2202b781503b6b876ba2",
+      size: 444_080_297,
+      sha256: "4767ac8f307aa58fc5785ae45d500acbe4b73d2a95ece661ccca85496b8de176",
     },
   ),
   "linux-13.5-arm64": cudaRuntimeArchive(
     LLAMA_CPP_RELEASE_TAG,
-    "cudart-llama-b12977-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+    "cudart-llama-b13489-bin-ubuntu-cuda-13.5-arm64.tar.gz",
     {
-      size: 559_873_948,
-      sha256: "30ce779518936d77631f76c507dfe944074b3b1e3018e900c4252377e1378853",
+      size: 559_873_912,
+      sha256: "de68363e73cb1d6c5b1d86ca61ceedc9ffd269448a82f6de96300a4309259dc7",
     },
   ),
   "linux-13.4-x64": cudaRuntimeArchive(
@@ -223,12 +225,24 @@ export function unsupportedLlamaCppTargetMessage(
   return `Local inference is not supported on ${target.platform}/${target.arch}.`
 }
 
-export function llamaRuntimeReleaseTag(cudaVersion?: CudaVersion) {
-  return cudaVersion === "13.4" ? CUDA_13_4_RELEASE_TAG : LLAMA_CPP_RELEASE_TAG
+export function llamaRuntimeReleaseTag(
+  target: Pick<LlamaBinaryTarget, "platform" | "arch" | "cudaVersion">,
+) {
+  if (target.cudaVersion === "13.4") return CUDA_13_4_RELEASE_TAG
+  if (target.platform === "darwin" && target.arch === "x64") return MACOS_X64_RELEASE_TAG
+  return LLAMA_CPP_RELEASE_TAG
+}
+
+/** Whether the target's pinned build is `minimumBuild` or newer, the first that runs a model. */
+export function llamaRuntimeRuns(
+  target: Pick<LlamaBinaryTarget, "platform" | "arch" | "cudaVersion">,
+  minimumBuild = 0,
+) {
+  return Number(llamaRuntimeReleaseTag(target).slice(1)) >= minimumBuild
 }
 
 export function pinnedLlamaCppAsset(target: LlamaBinaryTarget): LlamaCppAsset {
-  const releaseTag = llamaRuntimeReleaseTag(target.cudaVersion)
+  const releaseTag = llamaRuntimeReleaseTag(target)
   const windows = target.platform === "win32"
   const extension = windows ? "zip" : "tar.gz"
   let name: string

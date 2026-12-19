@@ -1,14 +1,8 @@
 /* First-run onboarding: the same quiet, centered language as the home screen — brand mark, muted guidance,
-   borderless hover rows like the model picker — under a faint glow of the accent. */
+   borderless hover rows like the model picker. */
 .onboarding {
   position: relative;
-  background:
-    radial-gradient(
-      ellipse 60% 40% at 50% 0%,
-      color-mix(in srgb, var(--accent) 9%, transparent),
-      transparent 70%
-    ),
-    var(--bg);
+  background: var(--bg);
   flex: 1;
   min-height: 0;
   display: flex;
@@ -552,6 +546,15 @@
   align-items: center;
   gap: 3px;
   animation: rise-in 400ms var(--ease) both;
+}
+
+/* The picked model's vendor logo heads its name, as on the model card. */
+.vendorMark.onboarding-pickMark {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 10px;
+  font-size: 17px;
+  border-radius: 9px;
 }
 
 /* The picked model's figures as rows, like Settings: the name and what it means, the figure. */

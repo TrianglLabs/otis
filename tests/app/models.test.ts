@@ -363,8 +363,8 @@ describe("ModelHost", () => {
     host.onNotice = (message) => notices.push(message)
     const model = {
       provider: "local" as const,
-      id: "openai/gpt-oss-20b",
-      displayName: "gpt-oss",
+      id: "LiquidAI/LFM2.5-24B-A2B",
+      displayName: "LFM2.5 24B A2B",
       contextLength: 65_536,
       supportsImageInput: false,
     }
@@ -401,8 +401,8 @@ describe("ModelHost", () => {
     await host.prepare(
       {
         provider: "local",
-        id: "openai/gpt-oss-20b",
-        displayName: "gpt-oss",
+        id: "LiquidAI/LFM2.5-24B-A2B",
+        displayName: "LFM2.5 24B A2B",
         contextLength: 65_536,
         supportsImageInput: false,
       },
@@ -454,8 +454,8 @@ describe("ModelHost", () => {
     host.subscribe(() => seen.push(host.load))
     const model = {
       provider: "local" as const,
-      id: "openai/gpt-oss-20b",
-      displayName: "gpt-oss",
+      id: "LiquidAI/LFM2.5-24B-A2B",
+      displayName: "LFM2.5 24B A2B",
       contextLength: 65_536,
       supportsImageInput: false,
     }
@@ -600,14 +600,14 @@ describe("ModelHost", () => {
   it("sizes the gate to the local server's slots and leaves hosted providers unbounded", async () => {
     const llama = fakeLlama()
     vi.mocked(llama.ensureServing).mockResolvedValue({
-      model: "openai/gpt-oss-20b",
+      model: "LiquidAI/LFM2.5-24B-A2B",
       inferenceURL: "http://127.0.0.1:1/v1/chat/completions",
       contextLength: 65_536,
       slots: 2,
     })
     const host = new ModelHost({ llama })
     expect(host.gate.capacity).toBe(Number.POSITIVE_INFINITY)
-    await host.connect({ provider: "local", modelId: "openai/gpt-oss-20b" })
+    await host.connect({ provider: "local", modelId: "LiquidAI/LFM2.5-24B-A2B" })
     expect(host.gate.capacity).toBe(2)
     expect(host.activeLocal?.slots).toBe(2)
     await host.persistSelection(hosted, {

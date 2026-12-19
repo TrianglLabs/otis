@@ -84,6 +84,8 @@ describe("local model catalog", () => {
       "google/gemma-4-26B-A4B-it",
       "thinkingmachines/Inkling-2-Mini",
       "google/gemma-4-31B-it",
+      "meta-models/Muse-Glimmer-1.5-30B",
+      "mistralai/NemoChonk-Nano-95B-A7B-Preview",
     ])
   })
 

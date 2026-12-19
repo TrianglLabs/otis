@@ -2,7 +2,11 @@ import { listHostedModels } from "./catalog.js"
 import { LOCAL_MIN_CONTEXT_LENGTH } from "./context-policy.js"
 import { isAnyLocalModelPackingDownloaded, isLocalGgufDownloaded } from "./gguf-cache.js"
 import { detectHardware, type HardwareProbe, inferenceMemoryBudget } from "./hardware.js"
-import { supportsLlamaCppTarget, unsupportedLlamaCppTargetMessage } from "./llama-binary.js"
+import {
+  llamaRuntimeRuns,
+  supportsLlamaCppTarget,
+  unsupportedLlamaCppTargetMessage,
+} from "./llama-binary.js"
 import { findLocalModel, isLocalModelId, LOCAL_MODELS } from "./local-catalog.js"
 import { fitLocalModel, formatMemoryLabel, memoryRequiredFor } from "./local-fit.js"
 import { pairModelKey } from "./pair.js"
@@ -128,7 +132,9 @@ type PreferenceGroups = readonly (readonly string[])[]
 // Peers in a group are offered together; an unavailable group falls back to the next.
 const GPU_RECOMMENDATION_GROUPS: PreferenceGroups = [
   ["zai-org/GLM-5.3"],
+  ["mistralai/NemoChonk-Nano-95B-A7B-Preview"],
   ["Qwen/Qwen3.8-Flash-Next"],
+  ["meta-models/Muse-Glimmer-1.5-30B"],
   ["Qwen/Qwen4-35B-A3B"],
   ["Qwen/Qwen3.8-27B"],
   ["LiquidAI/LFM2.5-24B-A2B"],
@@ -139,9 +145,10 @@ const GPU_RECOMMENDATION_GROUPS: PreferenceGroups = [
 // Host memory bandwidth bounds generation without a GPU that holds the model: prefer mixtures of
 // experts with few active parameters and small dense models over 27B-class dense weights.
 const CPU_RECOMMENDATION_GROUPS: PreferenceGroups = [
+  ["mistralai/NemoChonk-Nano-95B-A7B-Preview"],
   ["Qwen/Qwen3.8-Flash-Next"],
   ["Qwen/Qwen4-35B-A3B"],
-  ["LiquidAI/LFM2.5-24B-A2B", "openai/gpt-oss-20b", "google/gemma-4-26B-A4B-it"],
+  ["LiquidAI/LFM2.5-24B-A2B", "google/gemma-4-26B-A4B-it"],
   ["ornith-ai/Ornith-1.5-9B", "google/gemma-4-12B-it"],
   ["LiquidAI/LFM2.5-2.6B"],
 ]
@@ -164,7 +171,7 @@ function recommendLocalModels(hardware: HardwareProbe) {
       for (const group of groups) {
         const fitting = group.filter((id) => {
           const model = findLocalModel(id)
-          if (!model) return false
+          if (!model || !llamaRuntimeRuns(hardware, model.minimumLlamaBuild)) return false
           const fit = fitLocalModel(model, hardware)
           return fit.available && (allowOffload || !fit.requiresCpuOffload)
         })
@@ -207,6 +214,7 @@ export async function listModelPickerItems(
   const localItems = (
     await Promise.all(
       LOCAL_MODELS.map(async (model): Promise<LocalPickerChoice | undefined> => {
+        if (!llamaRuntimeRuns(hardware, model.minimumLlamaBuild)) return undefined
         const fit = fitLocalModel(model, hardware)
         const selected = fit.model
         const downloaded = await isLocalGgufDownloaded(selected, options.dataDirectory)

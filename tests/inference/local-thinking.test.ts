@@ -21,6 +21,17 @@ describe("local thinking capabilities", () => {
       defaultLevel: "high",
     })
     expect(() => validateLocalThinkingSelection("thinkingmachines/Inkling-2-Mini", "max")).toThrow()
+    // Both templates raise on any other effort, so none may reach the server.
+    const glimmer = "meta-models/Muse-Glimmer-1.5-30B"
+    expect(localThinkingCapability(glimmer)?.defaultLevel).toBe("xhigh")
+    expect(() => validateLocalThinkingSelection(glimmer, "off")).toThrow()
+    const nemochonk = "mistralai/NemoChonk-Nano-95B-A7B-Preview"
+    expect(localThinkingCapability(nemochonk)).toEqual({
+      levels: ["low", "high", "max"],
+      defaultLevel: "high",
+    })
+    expect(() => validateLocalThinkingSelection(nemochonk, "medium")).toThrow()
+    expect(localThinkingParameters(nemochonk, "max")).toEqual({ reasoning_effort: "max" })
     expect(localThinkingCapability("LiquidAI/LFM2.5-2.6B")).toBeUndefined()
     expect(localThinkingCapability("toString")).toBeUndefined()
   })
@@ -32,7 +43,7 @@ describe("local thinking capabilities", () => {
     expect(localThinkingParameters("Qwen/Qwen3.8-27B", "off")).toEqual({
       chat_template_kwargs: { enable_thinking: false },
     })
-    expect(localThinkingParameters("openai/gpt-oss-20b", "low")).toEqual({
+    expect(localThinkingParameters("meta-models/Muse-Glimmer-1.5-30B", "low")).toEqual({
       reasoning_effort: "low",
     })
     expect(localThinkingParameters("zai-org/GLM-5.3", "max")).toEqual({ reasoning_effort: "max" })
@@ -43,7 +54,7 @@ describe("local thinking capabilities", () => {
   it("picks off when listed, else the lowest native effort, for minimal reasoning", () => {
     expect(minimalLocalThinkingLevel("Qwen/Qwen3.8-27B")).toBe("off")
     expect(minimalLocalThinkingLevel("google/gemma-4-12B-it")).toBe("off")
-    expect(minimalLocalThinkingLevel("openai/gpt-oss-20b")).toBe("low")
+    expect(minimalLocalThinkingLevel("meta-models/Muse-Glimmer-1.5-30B")).toBe("low")
     expect(minimalLocalThinkingLevel("zai-org/GLM-5.3")).toBe("low")
     expect(minimalLocalThinkingLevel("thinkingmachines/Inkling-2-Mini")).toBe("low")
     expect(minimalLocalThinkingLevel("LiquidAI/LFM2.5-2.6B")).toBeUndefined()

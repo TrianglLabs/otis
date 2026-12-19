@@ -128,7 +128,7 @@ export const VENDORS = {
   mistral: {
     name: "Mistral AI",
     orgs: ["mistralai"],
-    families: /^(mistral|mixtral|devstral|codestral|magistral|ministral|pixtral)/,
+    families: /^(mistral|mixtral|devstral|codestral|magistral|ministral|pixtral|nemochonk)/,
   },
   moondream: { name: "Moondream", orgs: ["moondream", "vikhyatk"], families: /^moondream/ },
   moonshot: { name: "Moonshot AI", orgs: ["moonshotai"], families: /^(kimi|moonshot)/ },

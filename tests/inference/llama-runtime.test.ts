@@ -770,7 +770,7 @@ describe("llama.cpp runtime", () => {
     ],
   ] as const)("downloads the GGUF and passes the per-device margin for %s", async (_label, hardware) => {
     const targetMiB = inferenceMemoryBudget(hardware).deviceHeadroomBytes / 1024 ** 2
-    const catalog = findLocalModel("openai/gpt-oss-20b")
+    const catalog = findLocalModel("LiquidAI/LFM2.5-24B-A2B")
     if (!catalog) throw new Error("missing catalog entry")
     const spawned: string[][] = []
     const progress: Array<{ phase: string; percent?: number }> = []
@@ -1101,7 +1101,7 @@ describe("llama.cpp runtime", () => {
     expect(children[0]?.exitCode).toBe(0)
   })
 
-  it("sends only a bounded, minimally reasoned startup prompt to the new server", async () => {
+  it("sends only a bounded startup prompt, with no control a template lacks", async () => {
     const request = vi.fn(async () => generationResponse())
     const { runtime, model, fit } = await generationRuntimeSetup(request as unknown as typeof fetch)
     await runtime.ensureServing(model, fit, hardware)
@@ -1113,14 +1113,16 @@ describe("llama.cpp runtime", () => {
       messages: [{ role: "user", content: "Say hello." }],
       stream: true,
       max_tokens: 8,
-      reasoning_effort: "low",
     })
     expect(request).toHaveBeenCalledOnce()
     await runtime.stop()
   })
 
-  it("turns thinking off for the startup probe when the model's template allows it", async () => {
-    const model = findLocalModel("Qwen/Qwen3.8-27B")
+  it.each([
+    ["Qwen/Qwen3.8-27B", { chat_template_kwargs: { enable_thinking: false } }],
+    ["meta-models/Muse-Glimmer-1.5-30B", { reasoning_effort: "low" }],
+  ])("sends %s's startup probe its lowest thinking setting", async (id, thinking) => {
+    const model = findLocalModel(id)
     if (!model) throw new Error("missing catalog entry")
     const directory = await tempDir()
     await cacheWeights(model, directory)
@@ -1141,12 +1143,14 @@ describe("llama.cpp runtime", () => {
     })
     await runtime.ensureServing(model, fitLocalModel(model, hardware), hardware)
     expect(bodies).toEqual([
-      expect.objectContaining({
+      {
+        model: id,
+        messages: [{ role: "user", content: "Say hello." }],
+        stream: true,
         max_tokens: 8,
-        chat_template_kwargs: { enable_thinking: false },
-      }),
+        ...thinking,
+      },
     ])
-    expect(bodies[0]).not.toHaveProperty("reasoning_effort")
     await runtime.stop()
   })
 
@@ -1256,7 +1260,7 @@ describe("llama.cpp runtime", () => {
   })
 
   it("waits for llama-server to exit before stop resolves", async () => {
-    const model = findLocalModel("openai/gpt-oss-20b")
+    const model = findLocalModel("LiquidAI/LFM2.5-24B-A2B")
     if (!model) throw new Error("missing catalog entry")
     const fit = fitLocalModel(model, hardware)
     const directory = await tempDir()
@@ -1374,6 +1378,32 @@ describe("llama.cpp runtime", () => {
     await expect(
       runtime.ensureServing(model, fitLocalModel(model, unsupported), unsupported),
     ).rejects.toThrow("Local inference is not supported on freebsd/x64.")
+    expect(spawnRuntime).not.toHaveBeenCalled()
+  })
+
+  it("refuses a model newer than the build an Intel Mac is pinned to, before spawning", async () => {
+    const model = findLocalModel("mistralai/NemoChonk-Nano-95B-A7B-Preview")
+    if (!model) throw new Error("missing catalog entry")
+    const intelMac: HardwareProbe = {
+      platform: "darwin",
+      arch: "x64",
+      totalMemoryBytes: 192 * 1024 ** 3,
+      backend: "cpu",
+      unifiedMemory: false,
+      gpuCount: 0,
+    }
+    const spawnRuntime = vi.fn()
+    const runtime = new LlamaCppRuntime({
+      env: { OTIS_LLAMA_SERVER: process.execPath },
+      spawn: spawnRuntime as unknown as LlamaCppRuntimeOptions["spawn"],
+    })
+
+    await expect(
+      runtime.ensureServing(model, fitLocalModel(model, intelMac), intelMac),
+    ).rejects.toThrow(
+      "NemoChonk Nano 95B A7B Preview needs llama.cpp b13448 or newer, which upstream does not " +
+        "build for this machine.",
+    )
     expect(spawnRuntime).not.toHaveBeenCalled()
   })
 
@@ -2278,7 +2308,7 @@ async function cudaRuntimeSetup(
     fit,
     hardware: cudaHardware,
     directory,
-    cudaDir: join(directory, "bin", `${llamaRuntimeReleaseTag(cudaVersion)}-cuda-${cudaVersion}`),
+    cudaDir: join(directory, "bin", `${llamaRuntimeReleaseTag(cudaHardware)}-cuda-${cudaVersion}`),
     options,
     downloads,
     commands,
@@ -2413,7 +2443,7 @@ function fakeChild() {
 }
 
 function catalogModel() {
-  const model = findLocalModel("openai/gpt-oss-20b")
+  const model = findLocalModel("LiquidAI/LFM2.5-24B-A2B")
   if (!model) throw new Error("missing catalog entry")
   return model
 }

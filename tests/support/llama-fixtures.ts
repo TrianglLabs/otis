@@ -94,7 +94,7 @@ async function cachedFiles(spec: LocalModelSpec, roots: string[]) {
 }
 
 async function installedBundle(target: HardwareProbe, roots: string[]) {
-  const releaseTag = llamaRuntimeReleaseTag(target.cudaVersion)
+  const releaseTag = llamaRuntimeReleaseTag(target)
   let artifactSha256: string
   try {
     const asset = pinnedLlamaCppAsset(target)

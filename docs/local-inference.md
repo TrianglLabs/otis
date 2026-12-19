@@ -36,11 +36,12 @@ Selecting a model downloads:
 - for a vision model, its pinned multimodal projector (`mmproj`), from the weights' repository or the model author's,
   which llama-server loads beside the weights so image attachments work.
 
-Ornith 1.5 9B, Gemma 4 12B, 26B A4B and 31B, Qwen3.8 27B, Qwen3.8 Flash Next, Underdog Saluki 27B, and Inkling 2
-Mini accept images. The projector counts toward a model's memory footprint; LFM2.5 2.6B, gpt-oss 20B, and GLM-5.3 are
-text only.
+Ornith 1.5 9B, Gemma 4 12B, 26B A4B and 31B, Qwen3.8 27B, Qwen3.8 Flash Next, Qwen4 35B A3B, Underdog Saluki 27B,
+Inkling 2 Mini, Muse Glimmer 1.5 30B, and NemoChonk Nano 95B A7B Preview accept images. The projector counts toward a
+model's memory footprint; LFM2.5 2.6B and 24B A2B and GLM-5.3 are text only.
 
-Every model runs on Otis' pinned upstream llama.cpp build.
+Every model runs on Otis' pinned upstream llama.cpp build. Upstream stopped publishing Intel macOS builds after
+`b13171`, so Intel Macs keep that build and are not offered Muse Glimmer 1.5 or NemoChonk, which need newer ones.
 
 On Linux and Windows, compatible NVIDIA GPUs use the official upstream CUDA builds and their matching CUDA
 runtime/cuBLAS libraries. Otis downloads both; installing the CUDA toolkit is not required. The system still needs an
@@ -100,7 +101,10 @@ and a Q8 vision projector that runs on the upstream runtime. LFM2.5 24B A2B uses
 distillation `Q4_0` GGUF, a 13.6 GB mixture of experts with 2B active parameters that always thinks before answering.
 Inkling 2 Mini uses ggml-org's 17.6 GB `IQ4_NL` GGUF of Thinking Machines' looped mixture of experts: layers 6–17 run
 three times per token, each pass with its own KV cache, so its 24 layers of weights cache like 48. It is listed but
-not recommended for any hardware.
+not recommended for any hardware. Muse Glimmer 1.5 30B uses Meta's own 15.7 GB GGUF, its quantization-aware INT4
+weights stored as `Q4_K`; 39 of its 52 layers attend within a 2,048-token window. NemoChonk Nano 95B A7B Preview
+uses ggml-org's 53.4 GB `MXFP4` GGUF of Mistral's checkpoint: only 8 of its 40 blocks cache KV, each a 256-wide
+key/value head plus the sparse-attention indexer's 128-wide key, so 1M tokens take about 10 GiB.
 
 Managed local models with documented thinking controls show a **Thinking** slider beside the desktop model picker.
 The terminal uses `/effort` to list supported values and `/effort medium` (for example) to select one.
@@ -109,21 +113,26 @@ override. Changes apply to subsequent requests without restarting the model. Con
 This changes model behavior independently of the thinking-trace visibility setting. The startup generation check and
 conversation summaries always use the model's lowest documented thinking setting, whatever the slider says.
 
-Qwen3.8 and Underdog Saluki offer off/low/medium/xhigh, gpt-oss low/medium/high, and GLM-5.3 low/high/max. Inkling 2 Mini offers low/medium/high/xhigh: its template renders max like xhigh, and its lowest
-setting still reasons. Ornith and Gemma expose on/off only. LFM2.5 has no documented thinking control and does not
+Qwen3.8 and Underdog Saluki offer off/low/medium/xhigh, Qwen4 off/low/high/xhigh, and GLM-5.3 and NemoChonk
+low/high/max. Inkling 2 Mini and Muse Glimmer 1.5 offer low/medium/high/xhigh, and their lowest setting still reasons;
+Inkling's template renders max like xhigh. Ornith and Gemma expose on/off only. LFM2.5 has no documented thinking control and does not
 show the slider.
 The capability policy lives in `src/inference/local-thinking.ts`; it uses native template controls, not invented token
 budgets. Hosted and user-managed servers keep their existing behavior. Token counting uses the same thinking
 parameters as inference, and changing effort invalidates the previous observed context count.
 
-Recommendations star the first fitting group of a curated preference order. This is an Otis default, not a benchmark
-ranking. When a GPU can hold a whole model—selected weights, a 64K context cache, and runtime buffers, after
-llama.cpp's 1 GiB margin per device—the order is GLM-5.3, Qwen3.8 Flash Next, Qwen3.8 27B, LFM2.5 24B A2B,
-Underdog Saluki 27B, Ornith 1.5 9B / Gemma 4 12B, then LFM2.5 2.6B. A GPU-resident fit does not need host RAM for its layers, so extra
+Recommendations star the first fitting group of a curated preference order. This is an Otis default that weighs
+benchmarks against memory and speed, not a benchmark ranking. When a GPU can hold a whole model—selected weights, a 64K context cache, and runtime buffers, after
+llama.cpp's 1 GiB margin per device—the order is GLM-5.3, NemoChonk Nano 95B A7B Preview, Qwen3.8 Flash Next,
+Muse Glimmer 1.5 30B, Qwen4 35B A3B, Qwen3.8 27B, LFM2.5 24B A2B, Underdog Saluki 27B, Ornith 1.5 9B / Gemma 4 12B,
+then LFM2.5 2.6B. NemoChonk ranks above Flash Next, and Glimmer above Qwen4, because Artificial Analysis'
+Intelligence Index scores them higher (33 and 31 against Qwen4's 24 on v5.1, and Mistral's 35.7 against Flash Next's
+28.2 on v5.0.2); NemoChonk also needs less memory than Flash Next. A GPU-resident fit does not need host RAM for its layers, so extra
 system RAM alone does not promote a larger model and little system RAM does not hide one. Without such a GPU—CPU-only
 hosts, GPUs whose VRAM is unreported, and GPUs too small to hold any model whole—generation is bound by host memory
-bandwidth, and the order prefers mixtures of experts with few active parameters and small dense models: Qwen3.8 Flash
-Next, LFM2.5 24B A2B / gpt-oss 20B / Gemma 4 26B A4B, Ornith 1.5 9B / Gemma 4 12B, then LFM2.5 2.6B. Candidates there must fit host
+bandwidth, and the order prefers mixtures of experts with few active parameters and small dense models: NemoChonk
+Nano 95B A7B Preview, Qwen3.8 Flash Next, Qwen4 35B A3B, LFM2.5 24B A2B / Gemma 4 26B A4B, Ornith 1.5 9B / Gemma 4
+12B, then LFM2.5 2.6B. Candidates there must fit host
 memory with at least a 64K context, and the star may land on a row that spills layers to the CPU. Models whose 64K
 footprint exceeds the GPU budget but fits GPU plus host memory remain selectable, show an estimated 64K context and
 a CPU marker (`◐` in the terminal, a chip icon in the desktop), and are not starred while a GPU-resident candidate exists.
@@ -132,13 +141,13 @@ Examples with a dedicated GPU:
 
 | Dedicated VRAM | Recommended model |
 | --- | --- |
-| 4 GiB | Qwen3.8 Flash Next when host RAM holds it, else the CPU order |
+| 4 GiB | NemoChonk Nano 95B A7B Preview when host RAM holds it, else the CPU order |
 | 6–8 GiB | LFM2.5 2.6B |
 | 12–14 GiB | Ornith 1.5 9B / Gemma 4 12B |
 | 15 GiB | Underdog Saluki 27B |
-| 16–24 GiB | LFM2.5 24B A2B |
-| 32–80 GiB | Qwen3.8 27B |
-| 96–256 GiB | Qwen3.8 Flash Next |
+| 16 GiB | LFM2.5 24B A2B |
+| 20–48 GiB | Muse Glimmer 1.5 30B |
+| 64–256 GiB | NemoChonk Nano 95B A7B Preview |
 | 384 GiB and above | GLM-5.3 |
 
 Qwen3.8 Flash Next comes in two packings: an 82 GB IQ3 conversion of the official checkpoint, and Qwen's own Q8
@@ -151,20 +160,18 @@ M2 Max with 32 GiB and an M4 Max with 36 GiB both measure 78%, rounded up to a 1
 32 GiB up. Otis models that working set, reserves llama.cpp's 1 GiB margin inside it, and stars only models that
 hold 64K there; the rest of memory stays with the system. With the default working set:
 
-| Unified memory | Recommended model (macOS 15) | Recommended model (macOS 26 and later) |
-| --- | --- | --- |
-| 8 GiB | LFM2.5 2.6B | LFM2.5 2.6B |
-| 16–18 GiB | Ornith 1.5 9B / Gemma 4 12B | Ornith 1.5 9B / Gemma 4 12B |
-| 24 GiB | LFM2.5 24B A2B | LFM2.5 24B A2B |
-| 32 GiB | LFM2.5 24B A2B | Qwen3.8 27B |
-| 36 GiB | LFM2.5 24B A2B | Qwen3.8 27B |
-| 48–96 GiB | Qwen3.8 27B | Qwen3.8 27B |
-| 128–384 GiB | Qwen3.8 Flash Next | Qwen3.8 Flash Next |
-| 512 GiB | GLM-5.3 | GLM-5.3 |
+| Unified memory | Recommended model (macOS 15 and macOS 26 alike) |
+| --- | --- |
+| 8 GiB | LFM2.5 2.6B |
+| 16–18 GiB | Ornith 1.5 9B / Gemma 4 12B |
+| 24 GiB | LFM2.5 24B A2B |
+| 32–64 GiB | Muse Glimmer 1.5 30B |
+| 96–384 GiB | NemoChonk Nano 95B A7B Preview |
+| 512 GiB | GLM-5.3 |
 
 The working set can be raised with `sudo sysctl iogpu.wired_limit_mb=<MiB>` (it resets at reboot); Otis reads that
-value at startup and budgets against it. Leave the system a few GiB: for example `86016` lets a 96 GiB Mac star
-Qwen3.8 Flash Next, and `344064` lets a 384 GiB Mac star GLM-5.3.
+value at startup and budgets against it. Leave the system a few GiB: for example `57344` lets a 64 GiB Mac star
+NemoChonk Nano 95B A7B Preview, and `344064` lets a 384 GiB Mac star GLM-5.3.
 These are examples, not hard tier boundaries: exact artifact sizes and detected memory determine fit. Smaller systems
 fall back to smaller fitting models, and larger systems have no artificial upper cutoff. CPU-only systems follow the
 host-bandwidth order above; this is not a throughput guarantee.
@@ -191,7 +198,7 @@ on the host and on the device (2 × context × 512 × 2 bytes), eight widths of 
 4 bytes), and a 512 MiB floor for the process. For the catalog that is 0.9 to 1.25 GiB at 64K and up to 2.9 GiB for
 GLM-5.3 at its 1M native context; the pinned runtime reports 409 MiB of device and 136 MiB of host compute buffers
 for LFM2.5 2.6B at 128K against 538 MiB modeled. A sliding-window cache holds its window plus one micro-batch, in
-256-cell steps (1,536 cells for Gemma 4, 768 for gpt-oss), as llama.cpp allocates it. Otis separately reserves 15% of
+256-cell steps (1,536 cells for Gemma 4, 2,560 for Muse Glimmer 1.5), as llama.cpp allocates it. Otis separately reserves 15% of
 Apple unified memory (at least 3 GiB) or 10% of other system RAM (at least 2 GiB) for the host, and 1 GiB per
 GPU—llama.cpp's default `--fit-target`—inside the GPU budget. Unified memory is one pool; Otis does not add it
 twice as RAM and VRAM, and a Mac's GPU budget is the Metal working set less that margin. A dedicated GPU holds a

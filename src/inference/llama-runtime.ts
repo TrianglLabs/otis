@@ -40,6 +40,7 @@ import {
   type LlamaCppArchive,
   type LlamaCppAsset,
   llamaRuntimeReleaseTag,
+  llamaRuntimeRuns,
   pinnedLlamaCppAsset,
   supportsLlamaCppTarget,
   unsupportedLlamaCppTargetMessage,
@@ -263,10 +264,15 @@ export class LlamaCppRuntime {
     if (!supportsLlamaCppTarget(hardware))
       throw new Error(unsupportedLlamaCppTargetMessage(hardware))
     model = fit.model
+    if (!llamaRuntimeRuns(hardware, model.minimumLlamaBuild))
+      throw new Error(
+        `${model.displayName} needs llama.cpp b${model.minimumLlamaBuild} or newer, which ` +
+          "upstream does not build for this machine.",
+      )
     if (!fit.available) throw unavailableError(fit)
     const key = JSON.stringify([
       model.id,
-      llamaRuntimeReleaseTag(hardware.cudaVersion),
+      llamaRuntimeReleaseTag(hardware),
       model.ggufRepo,
       model.ggufRevision,
       model.quant,
@@ -662,7 +668,7 @@ export class LlamaCppRuntime {
    */
   async installRuntime(hardware: HardwareProbe, signal: AbortSignal) {
     const { binaryRoot } = await this.#ensureBundle(hardware, signal)
-    await removeUnpinnedRuntimeBundles(binaryRoot)
+    await removeUnpinnedRuntimeBundles(binaryRoot, hardware)
   }
 
   /** The verified runtime bundle for this hardware, downloaded and installed when missing. */
@@ -704,7 +710,7 @@ export class LlamaCppRuntime {
     const binaryRoot = this.#options.dataDirectory
       ? join(this.#options.dataDirectory, "bin")
       : dirname(llamaBinaryDirectory("release"))
-    const releaseTag = llamaRuntimeReleaseTag(hardware.cudaVersion)
+    const releaseTag = llamaRuntimeReleaseTag(hardware)
     // Keep CUDA, Vulkan, and the CPU bundle side by side so a failed device probe can reuse the
     // next backend without redownloading either runtime on every model load. macOS has one build.
     const bundleName =
@@ -751,7 +757,7 @@ export class LlamaCppRuntime {
       if (failures.length) onNotice?.(`${failures.join(" and ")}; running on ${label}.`)
     }
     if (hardware.backend !== "cuda" && hardware.backend !== "vulkan") {
-      await removeUnpinnedRuntimeBundles(binaryRoot)
+      await removeUnpinnedRuntimeBundles(binaryRoot, hardware)
       notice()
       return runtime
     }
@@ -769,7 +775,7 @@ export class LlamaCppRuntime {
         name.trim().slice(0, -1),
       )
       if (names.length) {
-        await removeUnpinnedRuntimeBundles(binaryRoot)
+        await removeUnpinnedRuntimeBundles(binaryRoot, hardware)
         notice()
         return { ...runtime, devices: names }
       }
@@ -1187,7 +1193,7 @@ async function findNamedFile(root: string, fileName: string): Promise<string | u
   return undefined
 }
 
-async function removeUnpinnedRuntimeBundles(binaryRoot: string) {
+async function removeUnpinnedRuntimeBundles(binaryRoot: string, hardware: HardwareProbe) {
   let entries: Dirent[]
   try {
     entries = await readdir(binaryRoot, { withFileTypes: true })
@@ -1195,9 +1201,10 @@ async function removeUnpinnedRuntimeBundles(binaryRoot: string) {
     if (isNotFound(error)) return
     throw error
   }
-  const pinned = llamaRuntimeReleaseTag()
+  const { platform, arch } = hardware
+  const pinned = llamaRuntimeReleaseTag({ platform, arch })
   // The 13.4 release is pinned for its CUDA 13.4 bundle alone.
-  const cuda13_4 = `${llamaRuntimeReleaseTag("13.4")}-cuda-13.4`
+  const cuda13_4 = `${llamaRuntimeReleaseTag({ platform, arch, cudaVersion: "13.4" })}-cuda-13.4`
   // Bundles of Prism's retired llama.cpp fork (prism-b…) count as stale too.
   const stale = entries.filter((entry) => {
     const tag = /^(b\d+|prism-b\d+-[a-f0-9]+)(?:-cuda-\d+\.\d+|-cpu)?$/.exec(entry.name)?.[1]

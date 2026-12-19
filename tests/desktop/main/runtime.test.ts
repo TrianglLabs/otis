@@ -434,7 +434,7 @@ describe("DesktopRuntime subagents", () => {
     expect((await loadLocalSettings()).localThinking?.[model]).toBe("medium")
     expect(app.transcript.contextTokens(fakeClient)).toBeUndefined()
     await expect(runtime.setLocalThinking(model, "high")).rejects.toThrow("does not support")
-    await expect(runtime.setLocalThinking("openai/gpt-oss-20b", "low")).rejects.toThrow("changed")
+    await expect(runtime.setLocalThinking("zai-org/GLM-5.3", "low")).rejects.toThrow("changed")
     app.focused.selection = served({
       provider: "pair",
       id: model,
@@ -612,16 +612,19 @@ describe("DesktopRuntime subagents", () => {
     await mkdir(cwd, { recursive: true })
     await saveSelectedModel({
       provider: "local",
-      id: "openai/gpt-oss-20b",
-      displayName: "gpt-oss 20B",
+      id: "LiquidAI/LFM2.5-24B-A2B",
+      displayName: "LFM2.5 24B A2B",
       contextLength: 32_768,
       supportsImageInput: false,
     })
     const app = await Application.create({ cwd })
-    app.focused.selection = served(local("openai/gpt-oss-20b"))
-    app.models.activeLocal = { spec: { id: "openai/gpt-oss-20b" }, contextLength: 32_768 } as never
+    app.focused.selection = served(local("LiquidAI/LFM2.5-24B-A2B"))
+    app.models.activeLocal = {
+      spec: { id: "LiquidAI/LFM2.5-24B-A2B" },
+      contextLength: 32_768,
+    } as never
     vi.spyOn(app.models.llama, "stop").mockResolvedValue(undefined)
-    mocks.listDownloaded.mockResolvedValue([findLocalModel("openai/gpt-oss-20b")])
+    mocks.listDownloaded.mockResolvedValue([findLocalModel("LiquidAI/LFM2.5-24B-A2B")])
     let releaseDelete!: () => void
     mocks.deleteGguf.mockImplementationOnce(
       () =>
@@ -650,7 +653,7 @@ describe("DesktopRuntime subagents", () => {
       listPickerItems: async () => [fireworksChoice],
     })
 
-    const pending = runtime.deleteLocalModel("openai/gpt-oss-20b")
+    const pending = runtime.deleteLocalModel("LiquidAI/LFM2.5-24B-A2B")
     await vi.waitFor(() => expect(mocks.deleteGguf).toHaveBeenCalled())
 
     // While deletion is pending, prompts are not admitted and other selections are refused.
@@ -2240,7 +2243,7 @@ describe("DesktopRuntime model selection", () => {
     mocks.executeTurn.mockImplementation(turnEvents("after the switch"))
     const { runtime, app } = await setupWithCatalog([localChoice])
     // A switch may stop the managed server, so a session on it waits; a hosted one keeps going.
-    app.focused.selection = served(local("openai/gpt-oss-20b"))
+    app.focused.selection = served(local("LiquidAI/LFM2.5-24B-A2B"))
     let persistStarted!: () => void
     let releasePersist!: () => void
     const started = new Promise<void>((resolve) => {
@@ -2295,7 +2298,7 @@ describe("DesktopRuntime model selection", () => {
   it("defers a follow-up admitted during a model switch until the switch settles", async () => {
     mocks.executeTurn.mockReset()
     const { runtime, app } = await setupWithCatalog([localChoice])
-    app.focused.selection = served(local("openai/gpt-oss-20b"))
+    app.focused.selection = served(local("LiquidAI/LFM2.5-24B-A2B"))
 
     const turnModels: (string | undefined)[] = []
     let releaseFirst!: () => void
@@ -2360,7 +2363,7 @@ describe("DesktopRuntime model selection", () => {
     releasePersist()
     expect(await selection).toEqual({ ok: true })
     await vi.waitFor(() => expect(calls).toBe(2))
-    expect(turnModels).toEqual(["openai/gpt-oss-20b", localChoice.id])
+    expect(turnModels).toEqual(["LiquidAI/LFM2.5-24B-A2B", localChoice.id])
     await runtime.shutdown()
   })
 

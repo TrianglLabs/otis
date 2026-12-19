@@ -91,6 +91,8 @@ const RETIRED_GGUF_FILES = [
   "Ternary-Bonsai-2-27B-PTQ1_0.gguf",
   "Ternary-Bonsai-2-27B-PQ2_0.gguf",
   "Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf",
+  // gpt-oss 20B, outclassed at its size and retired in v0.3.8.
+  "gpt-oss-20b-MXFP4.gguf",
 ]
 
 /** Deletes retired models' weights, with their manifests and partial downloads. */
