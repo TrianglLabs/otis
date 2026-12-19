@@ -2,7 +2,7 @@
 //! (src/desktop/wire.ts) on its stdin and stdout. Calls go out by method name with an id; answers
 //! come back by id, and the runtime's event stream arrives between them.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -277,6 +277,8 @@ pub struct Status {
     pub permission: Option<Permission>,
     pub permission_queue: u32,
     pub model_load: Option<ModelLoad>,
+    /// Models from Hugging Face downloading since they were added, or the error that stopped one.
+    pub model_downloads: BTreeMap<String, LoadStatus>,
     pub theme: String,
     pub thinking_visible: bool,
     pub permission_mode: String,

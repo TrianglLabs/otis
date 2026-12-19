@@ -191,18 +191,18 @@ export const fr: Messages = {
   "settings.hubFitsOffload":
     "tourne avec {{context}} de contexte dans {{memory}}, en partie sur le CPU",
   "settings.hubNeeds": "demande {{memory}}, plus que n'en a cet ordinateur",
-  "settings.hubAdd": "Ajouter",
-  "settings.hubAdded": "Ajouté",
+  "settings.hubGet": "Télécharger",
+  "settings.hubDownloaded": "Téléchargé",
+  "settings.hubCancel": "Annuler le téléchargement de {{name}}",
   "settings.hubNoTools":
     "Le modèle de chat de ce modèle n'accepte pas d'outils : il ne peut pas utiliser ceux d'Otis.",
   "settings.hubNote":
-    "Les modèles viennent directement de leur dépôt Hugging Face, figés à sa version actuelle, et chaque téléchargement est vérifié avec les sommes de contrôle du dépôt. Les modèles ajoutés apparaissent dans le sélecteur de modèles, qui les télécharge. La qualité de l'usage des outils dépend du modèle. Les indications de compatibilité des listes sont des estimations ; ouvrir un dépôt mesure chaque fichier exactement.",
+    "Les modèles viennent directement de leur dépôt Hugging Face, figés à sa version actuelle, et chaque téléchargement est vérifié avec les sommes de contrôle du dépôt. Les modèles téléchargés apparaissent dans le sélecteur de modèles. La qualité de l'usage des outils dépend du modèle. Les indications de compatibilité des listes sont des estimations ; ouvrir un dépôt mesure chaque fichier exactement.",
   "settings.library": "Bibliothèque",
   "settings.discover": "Découvrir",
-  "settings.hubPublishers": "Éditeurs",
   "settings.hubDiscovering": "Recherche de modèles pour cet ordinateur…",
   "settings.hubForThisComputer": "Recommandés pour cet ordinateur",
-  "settings.hubTrending": "Tendances sur Hugging Face",
+  "settings.hubTrending": "Tendances",
   "settings.hubLarge": "Trop grand pour cet ordinateur",
   "settings.hubRemove": "Retirer {{name}}",
   "settings.llamaCurrent": "À jour",

@@ -1053,51 +1053,6 @@ svg.settingsProvider-mark {
   color: var(--pink);
 }
 
-/* Discover: the search, and under it the publishers to browse as quiet pills, like session chips. */
-.settingsHub-search {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.settingsHub-publishers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.settingsHub-publisher {
-  height: 26px;
-  padding: 0 11px;
-  border: none;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--hairline);
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--text-meta);
-  cursor: pointer;
-  transition:
-    background var(--motion),
-    box-shadow var(--motion),
-    color var(--motion);
-}
-
-.settingsHub-publisher:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.settingsHub-publisher[aria-pressed="true"] {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-  color: var(--accent-ink);
-}
-
 /* Recommendations as tiles on the settings surface: the maker's mark and the fit over the name
    and its facts. Hover lays the tint over the surface, as a row's does. */
 .settingsHub-grid {
@@ -1161,18 +1116,6 @@ svg.settingsProvider-mark {
 .settingsHub-repo-large > .vendorMark,
 .settingsHub-repo-large > .settingsRow-label {
   opacity: 0.5;
-}
-
-.settingsHub-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 10px;
-}
-
-.settingsHub-heading > .settings-section {
-  padding: 0;
 }
 
 .settingsSkills-actions {

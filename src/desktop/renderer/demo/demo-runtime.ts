@@ -952,7 +952,7 @@ function demoHubModel(repo: string): HubModelView {
       cpuOffload: false,
       contextLength: fits ? 65_536 : 8_192,
       memoryBytes,
-      added: false,
+      downloaded: false,
       recommended: false,
     }
   })
@@ -1678,6 +1678,8 @@ class DemoRuntime implements DesktopApi {
   ]
   /** Quantizations added from the demo's Hugging Face, after the curated rows. */
   #added: LocalPickerChoice[] = []
+  /** Their downloads in progress, by id. */
+  readonly #downloadTimers = new Map<string, ReturnType<typeof setInterval>>()
   #llamaCpp: LlamaCppStatus = {
     build: "b13489",
     tested: "b13489",
@@ -1827,6 +1829,7 @@ class DemoRuntime implements DesktopApi {
     permission: null,
     permissionQueue: 0,
     modelLoad: null,
+    modelDownloads: {},
     runtimes: [
       {
         runtime: 1,
@@ -3652,8 +3655,8 @@ class DemoRuntime implements DesktopApi {
     // Reading a header by range takes a moment for real.
     await new Promise((resolve) => setTimeout(resolve, 700))
     const model = demoHubModel(repo)
-    const added = new Set(this.#added.map((item) => item.id))
-    return { ...model, quants: model.quants.map((q) => ({ ...q, added: added.has(q.id) })) }
+    const downloaded = (id: string) => this.#downloadedLocalIds.has(id)
+    return { ...model, quants: model.quants.map((q) => ({ ...q, downloaded: downloaded(q.id) })) }
   }
 
   async addLocalModel(id: string): Promise<SessionOpResult> {
@@ -3685,7 +3688,27 @@ class DemoRuntime implements DesktopApi {
         active: false,
       },
     ]
-    this.#emitStatus()
+    // Downloads at a pace that shows the ring filling, then verifies, as the real one does.
+    let percent = 0
+    const step = (status?: ModelPickerStatus) => {
+      const { [id]: _, ...rest } = this.#state.modelDownloads
+      this.#state = { ...this.#state, modelDownloads: status ? { ...rest, [id]: status } : rest }
+      this.#emitStatus()
+    }
+    clearInterval(this.#downloadTimers.get(id))
+    this.#downloadTimers.set(
+      id,
+      setInterval(() => {
+        percent += 3
+        if (percent <= 100)
+          return step({ kind: "progress", label: `Downloading ${percent}%`, percent })
+        clearInterval(this.#downloadTimers.get(id))
+        this.#downloadTimers.delete(id)
+        this.#downloadedLocalIds.add(id)
+        step()
+      }, 200),
+    )
+    step({ kind: "progress", label: "Downloading 0%", percent: 0 })
     return { ok: true }
   }
 
@@ -3716,6 +3739,17 @@ class DemoRuntime implements DesktopApi {
   }
 
   async deleteLocalModel(id: string): Promise<ModelSelectResult> {
+    // Cancelling a download needs no idle runtime and leaves nothing to wait for.
+    const download = this.#downloadTimers.get(id)
+    if (download) {
+      clearInterval(download)
+      this.#downloadTimers.delete(id)
+      this.#added = this.#added.filter((item) => item.id !== id)
+      const { [id]: _, ...rest } = this.#state.modelDownloads
+      this.#state = { ...this.#state, modelDownloads: rest }
+      this.#emitStatus()
+      return { ok: true }
+    }
     if (this.#state.busy)
       return { ok: false, reason: "Finish the current work before deleting a model." }
     const known = [...DEMO_MODELS, ...this.#added].some(
