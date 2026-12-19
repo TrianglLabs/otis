@@ -37,6 +37,7 @@ const CATALOG: ModelPickerItem[] = [
     availabilityLabel: "Est. 64K · Q4_K_M · 17 GB",
     quant: "Q4_K_M",
     hasDownloadedPacking: true,
+    added: false,
     cpuOffload: false,
     downloaded: true,
     active: false,

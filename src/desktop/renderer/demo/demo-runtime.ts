@@ -44,6 +44,9 @@ import {
   type DesktopEvent,
   type DesktopSnapshot,
   type DesktopStatus,
+  type HubModelView,
+  type HubRepo,
+  type LlamaCppStatus,
   MAX_PANES,
   type MemoryEntry,
   type MemoryScope,
@@ -861,6 +864,60 @@ ET`
   return new TextEncoder().encode(document)
 }
 
+/** What the demo finds on Hugging Face, most downloaded first. */
+const DEMO_HUB_REPOS: HubRepo[] = [
+  { id: "unsloth/Qwen3.8-27B-GGUF", downloads: 9_110_864, likes: 6_239 },
+  { id: "ggml-org/gemma-4-12B-it-GGUF", downloads: 1_204_311, likes: 812 },
+  { id: "bartowski/Ornith-1.5-9B-GGUF", downloads: 402_118, likes: 233 },
+]
+
+/**
+ * A demo repository's quantizations against a 36 GB Mac: weights plus about 3 GB of cache and
+ * buffers at the window that fits, the largest that leaves 32K of context recommended.
+ */
+function demoHubModel(repo: string): HubModelView {
+  const billions = Number(/(\d+(?:\.\d+)?)B/.exec(repo)?.[1] ?? 9)
+  const gib = 1024 ** 3
+  const budget = 27 * gib
+  const quants = (
+    [
+      ["UD-IQ2_XXS", 2.6],
+      ["Q3_K_M", 3.9],
+      ["Q4_K_M", 4.85],
+      ["UD-Q5_K_XL", 5.9],
+      ["Q6_K", 6.6],
+      ["Q8_0", 8.5],
+      ["BF16", 16],
+    ] as const
+  ).map(([quant, bits]) => {
+    const sizeBytes = Math.round((billions * 1e9 * bits) / 8)
+    const memoryBytes = sizeBytes + 3 * gib
+    const fits = memoryBytes <= budget
+    const id = `hf.co/${repo}:${quant}`
+    return {
+      id,
+      quant,
+      sizeBytes,
+      fits,
+      cpuOffload: false,
+      contextLength: fits ? 65_536 : 8_192,
+      memoryBytes,
+      added: false,
+      recommended: false,
+    }
+  })
+  const best = quants.filter((quant) => quant.fits && quant.quant !== "BF16").at(-1)
+  if (best) best.recommended = true
+  return {
+    repo,
+    displayName: repo.slice(repo.indexOf("/") + 1).replace(/-GGUF$/, ""),
+    contextLength: 262_144,
+    supportsImageInput: !repo.includes("Ornith"),
+    templateTakesTools: true,
+    quants,
+  }
+}
+
 const DEMO_MODELS: ModelPickerChoice[] = [
   {
     kind: "model",
@@ -877,6 +934,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: true,
     cpuOffload: false,
     downloaded: true,
+    added: false,
     active: false,
   },
   {
@@ -894,6 +952,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: false,
     cpuOffload: false,
     downloaded: false,
+    added: false,
     active: false,
   },
   {
@@ -911,6 +970,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: false,
     cpuOffload: false,
     downloaded: false,
+    added: false,
     active: false,
   },
   {
@@ -928,6 +988,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: false,
     cpuOffload: false,
     downloaded: false,
+    added: false,
     active: false,
   },
   {
@@ -945,6 +1006,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: false,
     cpuOffload: false,
     downloaded: false,
+    added: false,
     active: false,
   },
   {
@@ -962,6 +1024,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: true,
     cpuOffload: false,
     downloaded: true,
+    added: false,
     active: false,
   },
   {
@@ -979,6 +1042,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: false,
     cpuOffload: false,
     downloaded: false,
+    added: false,
     active: false,
   },
   {
@@ -996,6 +1060,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: false,
     cpuOffload: false,
     downloaded: false,
+    added: false,
     active: false,
   },
   {
@@ -1013,6 +1078,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: false,
     cpuOffload: false,
     downloaded: false,
+    added: false,
     active: false,
   },
   {
@@ -1028,6 +1094,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: true,
     cpuOffload: false,
     downloaded: true,
+    added: false,
     active: false,
   },
   {
@@ -1044,6 +1111,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: true,
     cpuOffload: false,
     downloaded: true,
+    added: false,
     active: false,
   },
   {
@@ -1059,6 +1127,7 @@ const DEMO_MODELS: ModelPickerChoice[] = [
     hasDownloadedPacking: false,
     cpuOffload: false,
     downloaded: false,
+    added: false,
     active: false,
   },
   {
@@ -1555,6 +1624,14 @@ class DemoRuntime implements DesktopApi {
       text: "Prefer bun over npm for scripts and installs.",
     },
   ]
+  /** Quantizations added from the demo's Hugging Face, after the curated rows. */
+  #added: LocalPickerChoice[] = []
+  #llamaCpp: LlamaCppStatus = {
+    build: "b13489",
+    tested: "b13489",
+    latest: "b13518",
+    autoUpdate: false,
+  }
   #downloadedLocalIds = new Set(
     DEMO_MODELS.filter((item) => item.provider === "local" && item.downloaded).map(
       (item) => item.id,
@@ -3323,7 +3400,7 @@ class DemoRuntime implements DesktopApi {
   #catalog(): ModelPickerItem[] {
     const current = this.#state.model
     const load = this.#state.modelLoad
-    const rows = DEMO_MODELS.map((item): ModelPickerChoice => {
+    const rows = [...DEMO_MODELS, ...this.#added].map((item): ModelPickerChoice => {
       const key = "selectionKey" in item ? item.selectionKey : item.id
       const active = current?.provider === item.provider && current.id === item.id
       const status = load?.modelId === key ? load.status : undefined
@@ -3382,9 +3459,12 @@ class DemoRuntime implements DesktopApi {
   async listModelCatalogs(): Promise<ModelCatalogs> {
     if (this.#catalogDelay) await new Promise((resolve) => setTimeout(resolve, this.#catalogDelay))
     return {
-      local: DEMO_MODELS.filter(
-        (item): item is LocalPickerChoice => item.provider === "local" && item.available,
-      ),
+      local: [
+        ...DEMO_MODELS.filter(
+          (item): item is LocalPickerChoice => item.provider === "local" && item.available,
+        ),
+        ...this.#added,
+      ],
       ...Object.fromEntries(
         HOSTED_PROVIDERS.filter((provider) => this.#state.hostedConfigured[provider]).map(
           (provider) => [
@@ -3466,6 +3546,71 @@ class DemoRuntime implements DesktopApi {
     return { ok: true }
   }
 
+  async searchHuggingFace(query: string): Promise<HubRepo[]> {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const words = query.toLowerCase().split(/[\s/]+/)
+    return DEMO_HUB_REPOS.filter((repo) =>
+      words.every((word) => repo.id.toLowerCase().includes(word)),
+    )
+  }
+
+  async getHuggingFaceModel(repo: string): Promise<HubModelView> {
+    // Reading a header by range takes a moment for real.
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    const model = demoHubModel(repo)
+    const added = new Set(this.#added.map((item) => item.id))
+    return { ...model, quants: model.quants.map((q) => ({ ...q, added: added.has(q.id) })) }
+  }
+
+  async addLocalModel(id: string): Promise<SessionOpResult> {
+    const repo = id.slice("hf.co/".length, id.lastIndexOf(":"))
+    const model = demoHubModel(repo)
+    const quant = model.quants.find((entry) => entry.id === id)
+    if (!quant)
+      return { ok: false, reason: "The repository no longer publishes that quantization." }
+    this.#added = [
+      ...this.#added.filter((item) => item.id !== id),
+      {
+        kind: "model",
+        provider: "local",
+        id,
+        displayName: model.displayName,
+        contextLength: quant.contextLength,
+        supportsImageInput: model.supportsImageInput,
+        available: quant.fits,
+        recommended: false,
+        availabilityLabel: quant.fits
+          ? `Est. ${quant.contextLength / 1024}K · ${quant.quant} · ${Math.round(quant.memoryBytes / 1024 ** 3)} GB`
+          : `Needs ${Math.round(quant.memoryBytes / 1024 ** 3)} GB`,
+        quant: quant.quant,
+        memoryBytes: quant.memoryBytes,
+        hasDownloadedPacking: false,
+        cpuOffload: false,
+        downloaded: false,
+        added: true,
+        active: false,
+      },
+    ]
+    this.#emitStatus()
+    return { ok: true }
+  }
+
+  async getLlamaCpp(): Promise<LlamaCppStatus> {
+    return { ...this.#llamaCpp }
+  }
+
+  async setLlamaCppBuild(build: "latest" | "tested"): Promise<SessionOpResult> {
+    // Downloading and verifying a build takes a few seconds for real.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    const { tested, latest } = this.#llamaCpp
+    this.#llamaCpp = { ...this.#llamaCpp, build: build === "latest" ? (latest ?? tested) : tested }
+    return { ok: true }
+  }
+
+  async setLlamaCppAutoUpdate(enabled: boolean): Promise<void> {
+    this.#llamaCpp = { ...this.#llamaCpp, autoUpdate: enabled }
+  }
+
   async cancelModelSelection() {
     this.#modelSeq += 1
     if (this.#modelTimer) clearTimeout(this.#modelTimer)
@@ -3479,11 +3624,14 @@ class DemoRuntime implements DesktopApi {
   async deleteLocalModel(id: string): Promise<ModelSelectResult> {
     if (this.#state.busy)
       return { ok: false, reason: "Finish the current work before deleting a model." }
-    const known = DEMO_MODELS.some((item) => item.provider === "local" && item.id === id)
+    const known = [...DEMO_MODELS, ...this.#added].some(
+      (item) => item.provider === "local" && item.id === id,
+    )
     if (!known) return { ok: false, reason: "That model is not in the local catalog." }
     // Slow enough to review the pending state, like deleting hundreds of GBs for real.
     await new Promise((resolve) => setTimeout(resolve, 1200))
     this.#downloadedLocalIds.delete(id)
+    this.#added = this.#added.filter((item) => item.id !== id)
     // Deleting the active managed model clears the selection, like the real runtime.
     const deletingActive = this.#state.model?.provider === "local" && this.#state.model.id === id
     if (deletingActive) {

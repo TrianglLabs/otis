@@ -178,7 +178,37 @@ export const pl: Messages = {
     "Intelligence Index od Artificial Analysis, przez OpenRouter, wobec najniższej podanej ceny każdego modelu.",
   "settings.paretoGpqaSource":
     "Trafność w GPQA Diamond i koszt za pytanie z własnych testów OpenRouter.",
-  "settings.compare": "Porównanie modeli",
+  "settings.compare": "Porównanie",
+  "settings.huggingFace": "Hugging Face",
+  "settings.hubSearch": "Szukaj w Hugging Face lub wklej link",
+  "settings.hubSearching": "Szukanie w Hugging Face…",
+  "settings.hubReading": "Szacowanie każdej kwantyzacji dla tego komputera…",
+  "settings.hubNoResults": "Brak pasujących modeli GGUF.",
+  "settings.hubPopularity": "{{downloads}} pobrań · {{likes}} polubień",
+  "settings.hubBack": "Wróć do wyników",
+  "settings.hubContext": "Kontekst {{context}}",
+  "settings.hubRecommended": "Najlepiej pasuje",
+  "settings.hubDownload": "{{size}} do pobrania",
+  "settings.hubFits": "działa z kontekstem {{context}} w {{memory}}",
+  "settings.hubFitsOffload": "działa z kontekstem {{context}} w {{memory}}, częściowo na CPU",
+  "settings.hubNeeds": "wymaga {{memory}}, więcej niż ma ten komputer",
+  "settings.hubAdd": "Dodaj",
+  "settings.hubAdded": "Dodano",
+  "settings.hubNoTools":
+    "Szablon czatu tego modelu nie przyjmuje narzędzi, więc nie może korzystać z narzędzi Otis.",
+  "settings.hubNote":
+    "Modele pochodzą prosto z ich repozytorium Hugging Face, przypięte do jego bieżącej wersji, a każde pobranie jest sprawdzane sumami kontrolnymi repozytorium. Dodane modele pojawiają się w wyborze modelu, który je pobiera. To, jak dobrze model używa narzędzi, zależy od modelu.",
+  "settings.addedModels": "Dodane modele",
+  "settings.llamaBuild": "Wersja",
+  "settings.llamaTested": "{{build}}, przetestowana z tą wersją Otis",
+  "settings.llamaNewer": "{{build}}, nowsza niż przetestowana {{tested}}",
+  "settings.llamaUseTested": "Użyj przetestowanej wersji",
+  "settings.llamaUpdate": "Aktualizuj do {{build}}",
+  "settings.llamaAutoUpdate": "Aktualizuj llama.cpp automatycznie",
+  "settings.llamaAutoUpdateDetail":
+    "Przechodzi na najnowszą wersję, gdy model lokalny ładuje się po raz pierwszy",
+  "settings.llamaNote":
+    "llama.cpp uruchamia modele lokalne. Nowsze wersje obsługują nowsze architektury modeli; każde pobranie jest sprawdzane sumą kontrolną publikowaną przez GitHub.",
   "settings.compareNoKey":
     "Oceny modeli pochodzą z benchmarków OpenRouter. Dodaj klucz OpenRouter w sekcji Inferencja, aby porównać modele.",
   "settings.compareModel": "Model",

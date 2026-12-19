@@ -565,10 +565,10 @@ describe("local GGUF cache", () => {
     await writeFile(`${dest}.partial`, "unfinished")
     await writeFile(`${dest}.otis.json`, "manifest")
 
-    await expect(listDownloadedLocalModels(directory)).resolves.toEqual([model])
+    await expect(listDownloadedLocalModels([], directory)).resolves.toEqual([model])
     await deleteLocalGguf(model, directory)
     await deleteLocalGguf(model, directory)
-    await expect(listDownloadedLocalModels(directory)).resolves.toEqual([])
+    await expect(listDownloadedLocalModels([], directory)).resolves.toEqual([])
     await expect(stat(`${dest}.partial`)).rejects.toMatchObject({ code: "ENOENT" })
     await expect(stat(`${dest}.otis.json`)).rejects.toMatchObject({ code: "ENOENT" })
   })

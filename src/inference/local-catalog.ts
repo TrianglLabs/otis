@@ -641,9 +641,17 @@ function packed(model: LocalModelSpec, packing: LocalModelPacking): LocalModelSp
   }
 }
 
-export function findLocalModel(modelId: string) {
+/**
+ * How an added model's id starts, as llama.cpp and Ollama name Hugging Face GGUFs:
+ * `hf.co/<owner>/<repository>:<quantization>`. The user chose it, from any repository, so it is
+ * theirs to vouch for, tool calling included; the catalog's rules apply only to LOCAL_MODELS.
+ */
+export const ADDED_MODEL_PREFIX = "hf.co/"
+
+/** A curated model, else one the user added from Hugging Face. */
+export function findLocalModel(modelId: string, added: readonly LocalModelSpec[] = []) {
   const id = modelId.trim()
-  return LOCAL_MODELS.find((model) => model.id === id)
+  return [...LOCAL_MODELS, ...added].find((model) => model.id === id)
 }
 
 export function catalogModelFromSpec(
@@ -660,5 +668,5 @@ export function catalogModelFromSpec(
 }
 
 export function isLocalModelId(modelId: string) {
-  return findLocalModel(modelId) !== undefined
+  return modelId.startsWith(ADDED_MODEL_PREFIX) || findLocalModel(modelId) !== undefined
 }

@@ -15,7 +15,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { type HardwareProbe, inferenceMemoryBudget } from "../../src/inference/hardware.js"
-import { llamaRuntimeReleaseTag, pinnedLlamaCppAsset } from "../../src/inference/llama-binary.js"
+import { llamaCppAsset, llamaRuntimeReleaseTag } from "../../src/inference/llama-binary.js"
 import {
   LlamaCppRuntime,
   type LocalLoadProgress,
@@ -42,12 +42,12 @@ const hardware: HardwareProbe = {
   gpuCount: 1,
 }
 
-const pinnedAsset = pinnedLlamaCppAsset(hardware)
-/** The pinned release tag, read from the asset table's download URL. */
-const LLAMA_CPP_RELEASE_TAG = pinnedAsset.url.split("/").at(-2) ?? ""
+const pinnedAsset = llamaCppAsset(hardware)
+const LLAMA_CPP_RELEASE_TAG = pinnedAsset.tag
 const pinnedArchiveURL = pinnedAsset.url
 const archiveBody = Buffer.from("archive")
 const fakeRuntimeAsset: NonNullable<LlamaCppRuntimeOptions["runtimeAsset"]> = () => ({
+  tag: LLAMA_CPP_RELEASE_TAG,
   name: pinnedAsset.name,
   url: pinnedArchiveURL,
   size: archiveBody.byteLength,
@@ -2267,10 +2267,12 @@ async function cudaRuntimeSetup(
   const options: LlamaCppRuntimeOptions = {
     env: {},
     dataDirectory: directory,
-    runtimeAsset: (target) =>
-      target.backend === "cuda"
+    runtimeAsset: (target) => ({
+      tag: llamaRuntimeReleaseTag(target),
+      ...(target.backend === "cuda"
         ? { ...archive("cuda"), companion: archive("cudart") }
-        : archive("vulkan"),
+        : archive("vulkan")),
+    }),
     allocatePort: async () => 18775,
     listDevices: async (path) =>
       `Available devices:\n  ${path.includes("-cuda-") ? "CUDA0" : "Vulkan0"}: NVIDIA RTX (24576 MiB, 23000 MiB free)\n`,
@@ -2324,6 +2326,7 @@ function cpuAwareRuntimeAsset(
   return (target) =>
     target.backend === "cpu"
       ? {
+          tag: llamaRuntimeReleaseTag(target),
           name: "cpu",
           url: "https://runtime.test/cpu",
           size: 3,
@@ -2563,8 +2566,9 @@ describe("Windows runtime bundles", () => {
     backend: "cpu",
     unifiedMemory: false,
   }
-  const windowsAsset = pinnedLlamaCppAsset(windowsHardware)
+  const windowsAsset = llamaCppAsset(windowsHardware)
   const fakeWindowsAsset: NonNullable<LlamaCppRuntimeOptions["runtimeAsset"]> = () => ({
+    tag: windowsAsset.tag,
     name: windowsAsset.name,
     url: windowsAsset.url,
     size: archiveBody.byteLength,

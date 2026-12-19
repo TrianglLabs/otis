@@ -144,6 +144,11 @@ export const VENDORS = {
   perceptron: { name: "Perceptron", orgs: ["perceptron"] },
   perplexity: { name: "Perplexity", orgs: ["perplexity", "perplexity-ai"], families: /^sonar\b/ },
   poolside: { name: "Poolside", orgs: ["poolside"], families: /^(laguna|malibu)\b/ },
+  primeintellect: {
+    name: "Prime Intellect",
+    orgs: ["primeintellect", "prime-intellect"],
+    families: /^intellect-?\d/,
+  },
   prism: { name: "PrismML", orgs: ["prism-ml"], families: /^(ternary-)?bonsai\b/ },
   qwen: { name: "Qwen", orgs: ["qwen"], families: /^(qwen|qwq)/ },
   radixark: { name: "RadixArk", orgs: ["radixark"], families: /^daisyrose\b/ },

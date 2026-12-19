@@ -24,6 +24,7 @@ const localItem: ModelPickerItem = {
   recommended: true,
   availabilityLabel: "Est. 32K · Q4_K_M",
   hasDownloadedPacking: true,
+  added: false,
   cpuOffload: false,
   downloaded: true,
   active: false,

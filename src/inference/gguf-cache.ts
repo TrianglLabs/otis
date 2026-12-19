@@ -19,6 +19,7 @@ import { setTimeout as delay } from "node:timers/promises"
 import { llamaModelCacheDirectory } from "../local/paths.js"
 import { describeError } from "./errors.js"
 import {
+  ADDED_MODEL_PREFIX,
   LOCAL_MODELS,
   type LocalGgufFile,
   type LocalModelSpec,
@@ -46,20 +47,31 @@ function modelCacheRoot(dataDirectory?: string) {
   return dataDirectory ? join(dataDirectory, "models") : llamaModelCacheDirectory()
 }
 
-function localGgufPaths(model: LocalModelSpec, dataDirectory?: string) {
+/**
+ * Where a file is cached: a curated one by its name, an added one under its repository, since
+ * any two repositories may publish files of the same name.
+ */
+function localGgufPath(model: LocalModelSpec, file: LocalGgufFile, dataDirectory?: string) {
   const root = modelCacheRoot(dataDirectory)
-  return localModelFiles(model).map((file) => join(root, file.name))
+  return model.id.startsWith(ADDED_MODEL_PREFIX)
+    ? join(root, "huggingface", localFileSource(model, file).repo, file.name)
+    : join(root, file.name)
+}
+
+function localGgufPaths(model: LocalModelSpec, dataDirectory?: string) {
+  return localModelFiles(model).map((file) => localGgufPath(model, file, dataDirectory))
 }
 
 /** Where the model's projector is cached, for llama-server's `--mmproj`; none for a text model. */
 export function localMmprojPath(model: LocalModelSpec, dataDirectory?: string) {
-  return model.mmproj && join(modelCacheRoot(dataDirectory), model.mmproj.name)
+  return model.mmproj && localGgufPath(model, model.mmproj, dataDirectory)
 }
 
 export async function isLocalGgufDownloaded(model: LocalModelSpec, dataDirectory?: string) {
-  const root = modelCacheRoot(dataDirectory)
   const states = await Promise.all(
-    localModelFiles(model).map((file) => hasPinnedFileSize(join(root, file.name), file.size)),
+    localModelFiles(model).map((file) =>
+      hasPinnedFileSize(localGgufPath(model, file, dataDirectory), file.size),
+    ),
   )
   return states.every(Boolean)
 }
@@ -71,9 +83,12 @@ export async function isAnyLocalModelPackingDownloaded(
   return (await downloadedLocalPacking(model, dataDirectory)) !== undefined
 }
 
-export async function listDownloadedLocalModels(dataDirectory?: string) {
+export async function listDownloadedLocalModels(
+  added: readonly LocalModelSpec[],
+  dataDirectory?: string,
+) {
   const downloaded = await Promise.all(
-    LOCAL_MODELS.map((model) => downloadedLocalPacking(model, dataDirectory)),
+    [...LOCAL_MODELS, ...added].map((model) => downloadedLocalPacking(model, dataDirectory)),
   )
   return downloaded.filter((model): model is LocalModelSpec => model !== undefined)
 }

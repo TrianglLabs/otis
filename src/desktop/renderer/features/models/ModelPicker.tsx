@@ -274,11 +274,12 @@ export function ModelPicker({ open, onClose }: { open: boolean; onClose: () => v
               const status = "status" in item ? item.status : undefined
               const loading = status?.kind === "progress"
               const detailClass = `modelPicker-detail${status?.kind === "error" ? " error" : ""}`
-              // Only a downloaded managed-local model has files on this machine to remove.
+              // A managed-local model with files on this machine, or one the user added, which
+              // deleting also removes from the list.
               const deletable =
                 item.provider === "local" &&
                 "hasDownloadedPacking" in item &&
-                item.hasDownloadedPacking &&
+                (item.hasDownloadedPacking || item.added) &&
                 !loading
               return (
                 <div key={key} className={`modelPicker-row${item.active ? " active" : ""}`}>

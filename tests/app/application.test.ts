@@ -7,7 +7,9 @@ import type { ModelSelection } from "../../src/app/models.js"
 import { SESSION_REASONS } from "../../src/app/sessions.js"
 import type { TurnResult, TurnRunnerOptions } from "../../src/app/turn-runner.js"
 import { describeError } from "../../src/inference/errors.js"
-import { findLocalModel } from "../../src/inference/local-catalog.js"
+import type { HardwareProbe } from "../../src/inference/hardware.js"
+import type { HubModel } from "../../src/inference/huggingface.js"
+import { findLocalModel, type LocalModelSpec } from "../../src/inference/local-catalog.js"
 import { userMessageText } from "../../src/inference/messages.js"
 import type {
   HostedPickerChoice,
@@ -45,7 +47,21 @@ const mocks = vi.hoisted(() => ({
   holdAwake: vi.fn(),
   reachable: vi.fn<() => Promise<boolean>>(async () => true),
   pickerItems: vi.fn<() => Promise<unknown[]>>(async () => []),
+  hubModel: vi.fn<(repo: string) => Promise<HubModel>>(),
+  hardware: undefined as HardwareProbe | undefined,
 }))
+vi.mock("../../src/inference/huggingface.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/inference/huggingface.js")>()),
+  hubModel: mocks.hubModel,
+}))
+// A test that sets `mocks.hardware` sizes models for that computer instead of this one.
+vi.mock("../../src/inference/hardware.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/inference/hardware.js")>()
+  return {
+    ...original,
+    detectHardware: async () => mocks.hardware ?? (await original.detectHardware()),
+  }
+})
 vi.mock("../../src/inference/catalog.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/inference/catalog.js")>()),
   hostedProviderReachable: mocks.reachable,
@@ -163,6 +179,7 @@ const localChoice: LocalPickerChoice = {
   recommended: true,
   availabilityLabel: "Est. 32K · Q4_K_M · 18 GB",
   hasDownloadedPacking: true,
+  added: false,
   cpuOffload: false,
   downloaded: true,
   active: false,
@@ -1687,6 +1704,77 @@ describe("Application model transactions", () => {
     expect((await loadLocalSettings()).model).toBeUndefined()
     await expect(app.deleteLocalModel("nope/nope")).rejects.toThrow("not in the local catalog")
     await app.shutdown()
+  })
+
+  it("sizes a Hugging Face model for this computer, adds one quantization, and forgets it", async () => {
+    mocks.hardware = {
+      platform: "darwin",
+      arch: "arm64",
+      totalMemoryBytes: 36 * 1024 ** 3,
+      gpuMemoryBytes: 27 * 1024 ** 3,
+      gpuCount: 1,
+      backend: "metal",
+      unifiedMemory: true,
+    }
+    const quant = (name: string, gigabytes: number): LocalModelSpec => ({
+      id: `hf.co/unsloth/Ornith-9B-GGUF:${name}`,
+      displayName: "Ornith-9B",
+      sourceModel: "unsloth/Ornith-9B-GGUF",
+      ggufRepo: "unsloth/Ornith-9B-GGUF",
+      ggufRevision: "c0ffee",
+      ggufFiles: [
+        { name: `Ornith-9B-${name}.gguf`, size: gigabytes * 1e9, sha256: "a".repeat(64) },
+      ],
+      quant: name,
+      nativeContextLength: 131_072,
+      supportsImageInput: false,
+      attention: { groups: [{ layers: 36, bytesPerTokenPerLayer: 4096 }] },
+      vocabSize: 151_936,
+      hiddenSize: 4096,
+    })
+    const model: HubModel = {
+      repo: "unsloth/Ornith-9B-GGUF",
+      quants: [quant("Q4_K_M", 5.4), quant("Q8_0", 9.5), quant("BF16", 18), quant("Q9", 80)],
+      templateTakesTools: true,
+    }
+    mocks.hubModel.mockResolvedValue(model)
+    const app = await ready("otis-app-hub-")
+    try {
+      const view = await app.huggingFaceModel("unsloth/Ornith-9B-GGUF")
+      expect(view).toMatchObject({
+        repo: "unsloth/Ornith-9B-GGUF",
+        displayName: "Ornith-9B",
+        contextLength: 131_072,
+        templateTakesTools: true,
+      })
+      // The best fit is the largest that leaves room for context, short of full precision.
+      expect(view.quants.map(({ quant, fits, recommended }) => [quant, fits, recommended])).toEqual(
+        [
+          ["Q4_K_M", true, false],
+          ["Q8_0", true, true],
+          ["BF16", true, false],
+          ["Q9", false, false],
+        ],
+      )
+      expect(view.quants[3].memoryBytes).toBeGreaterThan(27 * 1024 ** 3)
+
+      await app.addLocalModel("hf.co/unsloth/Ornith-9B-GGUF:Q8_0")
+      expect(app.models.added).toEqual([model.quants[1]])
+      expect((await loadLocalSettings()).addedModels).toEqual([model.quants[1]])
+      expect((await app.huggingFaceModel("unsloth/Ornith-9B-GGUF")).quants[1].added).toBe(true)
+      await expect(app.addLocalModel("hf.co/unsloth/Ornith-9B-GGUF:Q2_K")).rejects.toThrow(
+        "no longer publishes that quantization",
+      )
+
+      // Never downloaded, deleting it still takes it off the list.
+      mocks.listDownloaded.mockResolvedValue([])
+      await app.deleteLocalModel("hf.co/unsloth/Ornith-9B-GGUF:Q8_0")
+      expect(app.models.added).toEqual([])
+      expect((await loadLocalSettings()).addedModels).toBeUndefined()
+    } finally {
+      mocks.hardware = undefined
+      await app.shutdown()
+    }
   })
 
   it("refuses to delete while a selection is open, and shutdown waits for a deletion", async () => {

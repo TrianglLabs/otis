@@ -1342,6 +1342,11 @@ describe("model vendors", () => {
     expect(vendor("prism-ml/bonsai-8b", "Bonsai 8B")?.name).toBe("PrismML")
     expect(vendor("elorian/glimpse", "Elorian: Glimpse")?.id).toBe("elorian")
     expect(vendor("radixark/daisyrose-27b", "RadixArk: DaisyRose 27B")?.id).toBe("radixark")
+    // As Prime Intellect and OpenRouter list INTELLECT-4.
+    expect(vendor("PrimeIntellect/INTELLECT-4", "INTELLECT-4")?.id).toBe("primeintellect")
+    expect(vendor("prime-intellect/intellect-4", "Prime Intellect: INTELLECT-4")?.id).toBe(
+      "primeintellect",
+    )
     // Amazon's models beyond Nova have no family to go by; the organization still names Amazon.
     expect(vendor("amazon/ergo-1.0", "Amazon Ergo")?.id).toBe("amazon")
     // OpenRouter's always-latest aliases put a tilde before the organization.

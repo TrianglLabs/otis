@@ -7,8 +7,8 @@
 </h1>
 
 <p align="center">
-  <b>A personal AI agent to help you think, create, and get things done.</b><br>
-  Open models on your computer, or open and frontier models in the cloud.
+  <b>A personal AI agent for knowledge work.</b><br>
+  Powered by open and frontier models, on your computer or in the cloud.
 </p>
 
 <p align="center">
@@ -32,7 +32,8 @@ Otis is an AI agent for research, writing, documents, and code. It sets up a loc
 connects to the models you already run.
 
 - **Local models, without the setup work.** Otis recommends a model for your hardware, downloads it, and runs it
-  for you. No account, no telemetry, and it works offline.
+  for you. Add any GGUF from Hugging Face, sized for your computer before it downloads. No account, no telemetry,
+  and it works offline.
 - **Local or hosted, your call.** Run local models without per-token fees, or use hosted models with your own
   Fireworks AI, Together AI, Baseten, Prime Intellect, River AI, or OpenRouter key. Pick the model. Keep the work.
 - **Keeps going when the network drops.** A session on a hosted model switches to your local model or local server,
@@ -81,8 +82,8 @@ PowerShell.
       <b>1. Choose where Otis thinks</b><br><br>
       First launch asks one question. <b>Local</b> recommends the best model for your machine, downloads it, and runs
       it through an Otis-managed llama.cpp server, so Otis works offline. Or connect Ollama, LM Studio, oMLX, any
-      OpenAI-compatible server you run, or an NVIDIA PAIR cluster you already run. <b>Hosted</b> uses your own Fireworks AI, Together AI, Baseten, or Prime
-      Intellect key.
+      OpenAI-compatible server you run, or an NVIDIA PAIR cluster you already run. <b>Hosted</b> uses your own
+      Fireworks AI, Together AI, Baseten, Prime Intellect, River AI, or OpenRouter key.
     </td>
     <td width="62%"><img src="docs/screens/onboarding.png" alt="First launch: choose Hosted or Local" width="100%"></td>
   </tr>
@@ -146,11 +147,21 @@ PowerShell.
       One picker holds every model Otis can reach: managed local models with their memory needs, models on your own
       servers, and hosted ones. The star marks the local model that fits this computer best.
     </td>
-    <td><img src="docs/screens/picker.png" alt="The model picker on its OpenRouter section: Claude, Gemini, GPT, Kimi, and Inkling" width="100%"></td>
+    <td><img src="docs/screens/picker.png" alt="The model picker on its Local section: downloaded and recommended models with their context, quantization, and memory, the best fit starred" width="100%"></td>
   </tr>
   <tr>
     <td valign="middle">
-      <b>8. Pick up in the terminal, or run it from scripts</b><br><br>
+      <b>8. Bring any GGUF from Hugging Face</b><br><br>
+      Search Hugging Face in Settings → Models, or <code>/hub</code> in the terminal. Otis reads each
+      quantization's header before anything downloads, shows the memory it needs at a usable context, marks the
+      best fit, and holds back the ones this computer cannot run. When a model needs a newer llama.cpp, update it
+      in the same place, or go back to the tested build.
+    </td>
+    <td><img src="docs/screens/models.png" alt="Settings → Models: a Hugging Face repository's quantizations with their download size and memory need, the best fit marked and the ones too large for this computer held back" width="100%"></td>
+  </tr>
+  <tr>
+    <td valign="middle">
+      <b>9. Pick up in the terminal, or run it from scripts</b><br><br>
       Work in the desktop app, pick up in the terminal, or run tasks from scripts with the same agent and local
       sessions. <code>otis exec</code> runs a turn headlessly for scripts and CI, with plain, JSON, or streaming
       JSONL output.
@@ -247,6 +258,13 @@ through an Otis-managed `llama-server` on `127.0.0.1`. For a good experience use
 of unified memory, or Linux or Windows with at least 24 GB of RAM; compatible NVIDIA GPUs use CUDA and other GPUs use
 Vulkan. See [managed local inference](docs/local-inference.md).
 
+**From Hugging Face.** Settings → Models → Local, or `/hub` in the terminal, searches Hugging Face for GGUF
+repositories and sizes every quantization for this computer before anything downloads: the context it would run at
+and the memory it takes, whether it spills onto the CPU, or that it does not fit. Added models are pinned to the
+repository's commit and checksums and appear in the picker beside the curated ones. Otis runs the llama.cpp build it
+was tested with; when a new model needs a newer one, the same page moves to the newest upstream build, verified
+against GitHub's checksum, or back, and can keep llama.cpp up to date on its own.
+
 **Local servers.** Connect Ollama or LM Studio through [NVIDIA PAIR](docs/nvidia-pair.md), which routes each request
 to an eligible computer in your cluster, an [oMLX](docs/local-servers.md) server on Apple silicon, or
 [any OpenAI-compatible server](docs/local-servers.md) you run — vLLM, llama.cpp, NInfer, your own.
@@ -264,7 +282,7 @@ otis
 ```
 
 Each provider you add gets its own section in `/model`; type to search the list. Favorite a model with
-ctrl+F in the terminal or its heart on desktop to list it under Favorites on top.
+Ctrl+F in the terminal or its heart on desktop to list it under Favorites on top.
 
 `/model` in the terminal, or the model chip in the desktop composer, switches between all of them.
 
@@ -272,21 +290,28 @@ ctrl+F in the terminal or its heart on desktop to list it under Favorites on top
 
 | Command | Action |
 | --- | --- |
-| `/home` | Return to the home screen |
 | `/new` | Start a new session |
-| `/fork` | Branch this session into a new one that continues from here |
 | `/history` | Browse, open, or delete local sessions |
-| `/model` | Choose a managed-local, local-server, or hosted model |
-| `/settings` | Add hosted provider keys, hide hosted models from the picker, configure local servers, delete local models, toggle debug mode, or keep the machine awake while working |
-| `/skills` | List loaded Agent Skills; install, update, or remove Git collections |
-| `/memory` | See what Otis remembers for this workspace; add or forget a fact |
+| `/fork` | Branch this session into a new one that continues from here |
+| `/model` | Choose a managed-local, local-server, or hosted model; Ctrl+X twice deletes a local one |
+| `/connect` | Add a hosted provider's API key or connect a local model server |
+| `/hub <search or link>` | Find a GGUF model on Hugging Face, see each quantization's fit, and add one |
+| `/queue <prompt>` | Run a follow-up after the current turn instead of steering it |
+| `/copy` | Copy the last answer to the clipboard |
+| `/effort` | Set the local model's thinking effort |
+| `/agents` | Read a delegated run's whole trace |
+| `/locate <path>` | Point this session at its moved folder |
 | `/compact [instructions]` | Summarize older conversation and free context |
 | `/thinking` | Toggle model-provided thinking traces |
+| `/settings` | Theme, models shown in the picker, llama.cpp updates, permissions, notifications, keep awake, offline fallback |
+| `/skills` | List loaded Agent Skills; install, update, or remove Git collections |
+| `/memory` | See what Otis remembers for this workspace; add or forget a fact |
 | `/feedback` | Open an email to the developer in your email app, with your Otis version and system filled in |
 | `/exit` | Exit Otis |
 
-The desktop app has the same under Settings → Inference (a switch per hosted model), and Settings → Usage shows token
-usage by day and model, and messages, tool calls, and skills over the last 7 or 30 days. Settings → General has Send feedback.
+The desktop app has the same under Settings → Inference (a switch per model) and Settings → Models (Hugging Face,
+llama.cpp, and a comparison of hosted models by benchmark score and price). Settings → Usage shows token usage by day
+and model, and messages, tool calls, and skills over the last 7 or 30 days. Settings → General has Send feedback.
 
 | Control | Action |
 | --- | --- |
@@ -296,8 +321,6 @@ usage by day and model, and messages, tool calls, and skills over the last 7 or 
 
 Drag text files, PDFs, DOCX documents, or images into the terminal or the desktop composer to attach them to the
 next message; in the terminal, Ctrl+V attaches an image on the clipboard. Only image attachments need a vision model.
-In the terminal, `/queue <prompt>` runs a follow-up after the current turn instead of steering it, and `/copy` puts
-the last answer on the clipboard.
 
 ## Documents and artifacts
 
@@ -314,7 +337,8 @@ to keep everything under one location. A desktop app paired with `otis serve` wo
 crosses the wire is the conversation, Canvas content and settings the window shows, never a provider key. Provider keys are never written to sessions, transcripts, tool results, or
 usage records. Managed inference stays on loopback, hosted prompts go directly to the provider you selected (Fireworks
 documents Zero Data Retention for open-model inference by default; check the others' data policies), web requests go
-directly to Exa, or to Parallel when Exa fails, and PAIR owns traffic within your cluster.
+directly to Exa, or to Parallel when Exa fails, model downloads and searches go to Hugging Face, llama.cpp builds
+come from GitHub, and PAIR owns traffic within your cluster.
 
 Otis keeps a small memory: facts the agent or you save with `remember` land in Otis' data folder, in a `memory/`
 folder beside the working folder's sessions or in one for everything that holds everywhere; nothing is written into
@@ -337,7 +361,8 @@ vulnerability reporting.
 ## Documentation
 
 - [Desktop app and downloads](https://triangllabs.ai/otis) — native macOS, Windows and Linux builds
-- [Managed local inference](docs/local-inference.md) — hardware fit, downloads, context, and model deletion
+- [Managed local inference](docs/local-inference.md) — hardware fit, downloads, Hugging Face models, llama.cpp
+  updates, context, and model deletion
 - [User-managed servers](docs/local-servers.md) — oMLX, NInfer, Strata, and any OpenAI-compatible server: connection,
   keys, model metadata
 - [NVIDIA PAIR](docs/nvidia-pair.md) — endpoint setup, routing, inventory, and metadata

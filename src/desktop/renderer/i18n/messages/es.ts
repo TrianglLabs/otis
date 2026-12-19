@@ -174,7 +174,38 @@ export const es: Messages = {
     "Intelligence Index de Artificial Analysis, a través de OpenRouter, frente al precio más bajo de cada modelo.",
   "settings.paretoGpqaSource":
     "Precisión en GPQA Diamond y coste por pregunta de las pruebas propias de OpenRouter.",
-  "settings.compare": "Comparar modelos",
+  "settings.compare": "Comparar",
+  "settings.huggingFace": "Hugging Face",
+  "settings.hubSearch": "Busca en Hugging Face o pega un enlace",
+  "settings.hubSearching": "Buscando en Hugging Face…",
+  "settings.hubReading": "Calculando cada cuantización para este equipo…",
+  "settings.hubNoResults": "Ningún modelo GGUF coincide.",
+  "settings.hubPopularity": "{{downloads}} descargas · {{likes}} me gusta",
+  "settings.hubBack": "Volver a los resultados",
+  "settings.hubContext": "{{context}} de contexto",
+  "settings.hubRecommended": "Mejor opción",
+  "settings.hubDownload": "Descarga de {{size}}",
+  "settings.hubFits": "funciona con {{context}} de contexto en {{memory}}",
+  "settings.hubFitsOffload":
+    "funciona con {{context}} de contexto en {{memory}}, en parte en la CPU",
+  "settings.hubNeeds": "necesita {{memory}}, más de lo que tiene este equipo",
+  "settings.hubAdd": "Añadir",
+  "settings.hubAdded": "Añadido",
+  "settings.hubNoTools":
+    "La plantilla de chat de este modelo no admite herramientas, así que no puede usar las de Otis.",
+  "settings.hubNote":
+    "Los modelos vienen directamente de su repositorio de Hugging Face, fijados a su versión actual, y cada descarga se comprueba con las sumas de verificación del repositorio. Los modelos añadidos aparecen en el selector de modelos, que los descarga. Lo bien que un modelo usa herramientas depende del modelo.",
+  "settings.addedModels": "Modelos añadidos",
+  "settings.llamaBuild": "Versión",
+  "settings.llamaTested": "{{build}}, probada con esta versión de Otis",
+  "settings.llamaNewer": "{{build}}, más nueva que la probada {{tested}}",
+  "settings.llamaUseTested": "Usar la versión probada",
+  "settings.llamaUpdate": "Actualizar a {{build}}",
+  "settings.llamaAutoUpdate": "Mantener llama.cpp al día",
+  "settings.llamaAutoUpdateDetail":
+    "Pasa a la versión más reciente cuando un modelo local se carga por primera vez",
+  "settings.llamaNote":
+    "llama.cpp ejecuta los modelos locales. Las versiones más nuevas admiten arquitecturas de modelo más nuevas; cada descarga se comprueba con la suma de verificación que GitHub publica.",
   "settings.compareNoKey":
     "Las puntuaciones vienen de los benchmarks de OpenRouter. Añade una clave de OpenRouter en Inferencia para comparar modelos.",
   "settings.compareModel": "Modelo",

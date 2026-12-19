@@ -1,4 +1,10 @@
-import type { RuntimeSummary, ServerStatus, SubagentSummary } from "../app/application.js"
+import type {
+  HubModelView,
+  LlamaCppStatus,
+  RuntimeSummary,
+  ServerStatus,
+  SubagentSummary,
+} from "../app/application.js"
 import type { PendingPermission, TurnPhase, TurnSpeed } from "../app/conversation.js"
 import type { GlobalSessionPickerItem, RecentArtifact } from "../app/global-sessions.js"
 import type { LocalServerInputs } from "../app/local-servers.js"
@@ -13,6 +19,7 @@ import type {
   ArtifactReference,
 } from "../artifacts/types.js"
 import type { OtherAgentId } from "../core/context.js"
+import type { HubRepo } from "../inference/huggingface.js"
 import type { LocalThinkingSelection, LocalThinkingState } from "../inference/local-thinking.js"
 import type {
   LocalPickerChoice,
@@ -41,10 +48,18 @@ import type { PermissionMode } from "../permissions/policy.js"
 import type { SkillsSummary } from "../skills/catalog.js"
 import type { AnswerAddress, AnswerLevel } from "../storage/session-events.js"
 
-export type { RuntimeSummary, ServerStatus, SubagentSummary } from "../app/application.js"
+export type {
+  HubModelView,
+  HubQuant,
+  LlamaCppStatus,
+  RuntimeSummary,
+  ServerStatus,
+  SubagentSummary,
+} from "../app/application.js"
 export type { PendingPermission, TurnPhase, TurnSpeed } from "../app/conversation.js"
 export type { RecentArtifact } from "../app/global-sessions.js"
 export type { ModelState } from "../app/models.js"
+export type { HubRepo } from "../inference/huggingface.js"
 export type { HostedModel, HostedProvider, ServerProvider } from "../inference/types.js"
 export type {
   AppIcon,
@@ -123,6 +138,12 @@ export const DESKTOP_CHANNELS = {
   setHostedApiKey: "desktop:set-hosted-api-key",
   connectLocalServers: "desktop:connect-local-servers",
   deleteLocalModel: "desktop:delete-local-model",
+  searchHuggingFace: "desktop:search-hugging-face",
+  getHuggingFaceModel: "desktop:get-hugging-face-model",
+  addLocalModel: "desktop:add-local-model",
+  getLlamaCpp: "desktop:get-llama-cpp",
+  setLlamaCppBuild: "desktop:set-llama-cpp-build",
+  setLlamaCppAutoUpdate: "desktop:set-llama-cpp-auto-update",
   listSkills: "desktop:list-skills",
   installSkills: "desktop:install-skills",
   updateSkills: "desktop:update-skills",
@@ -612,6 +633,18 @@ export type DesktopApi = {
    * is active.
    */
   deleteLocalModel(id: string): Promise<ModelSelectResult>
+  /** Hugging Face repositories with GGUF files that a query or link names, most downloaded first. */
+  searchHuggingFace(query: string): Promise<HubRepo[]>
+  /** A repository's quantizations, each sized against this machine. */
+  getHuggingFaceModel(repo: string): Promise<HubModelView>
+  /** Adds a quantization by its `hf.co/` id to the local models; it downloads when selected. */
+  addLocalModel(id: string): Promise<SessionOpResult>
+  /** The llama.cpp build local models run on, the tested one, and the newest upstream. */
+  getLlamaCpp(): Promise<LlamaCppStatus>
+  /** Moves to the newest llama.cpp build or back to the tested one, restarting a local model. */
+  setLlamaCppBuild(build: "latest" | "tested"): Promise<SessionOpResult>
+  /** Whether Otis moves to the newest llama.cpp build when a local model first loads in a run. */
+  setLlamaCppAutoUpdate(enabled: boolean): Promise<void>
   /** Rereads the skills on disk and lists them with the Git collections Otis manages. */
   listSkills(): Promise<SkillsSummary>
   /** Installs a Git collection's skills; the agent has them from its next turn. */

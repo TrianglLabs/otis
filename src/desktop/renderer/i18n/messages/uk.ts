@@ -178,7 +178,37 @@ export const uk: Messages = {
     "Intelligence Index від Artificial Analysis, через OpenRouter, проти найнижчої вказаної ціни кожної моделі.",
   "settings.paretoGpqaSource":
     "Точність у GPQA Diamond і вартість за питання з власних тестів OpenRouter.",
-  "settings.compare": "Порівняння моделей",
+  "settings.compare": "Порівняння",
+  "settings.huggingFace": "Hugging Face",
+  "settings.hubSearch": "Шукати на Hugging Face або вставити посилання",
+  "settings.hubSearching": "Пошук на Hugging Face…",
+  "settings.hubReading": "Оцінюємо кожну квантизацію для цього комп'ютера…",
+  "settings.hubNoResults": "Жодна GGUF-модель не підходить.",
+  "settings.hubPopularity": "{{downloads}} завантажень · {{likes}} вподобань",
+  "settings.hubBack": "Назад до результатів",
+  "settings.hubContext": "Контекст {{context}}",
+  "settings.hubRecommended": "Найкраще підходить",
+  "settings.hubDownload": "{{size}} для завантаження",
+  "settings.hubFits": "працює з контекстом {{context}} у {{memory}}",
+  "settings.hubFitsOffload": "працює з контекстом {{context}} у {{memory}}, частково на CPU",
+  "settings.hubNeeds": "потребує {{memory}}, більше, ніж має цей комп'ютер",
+  "settings.hubAdd": "Додати",
+  "settings.hubAdded": "Додано",
+  "settings.hubNoTools":
+    "Шаблон чату цієї моделі не приймає інструментів, тож вона не може користуватися інструментами Otis.",
+  "settings.hubNote":
+    "Моделі надходять просто з їхнього репозиторію Hugging Face, закріплені за поточною версією, і кожне завантаження перевіряється контрольними сумами репозиторію. Додані моделі з'являються у виборі моделі, який їх і завантажує. Наскільки добре модель користується інструментами, залежить від моделі.",
+  "settings.addedModels": "Додані моделі",
+  "settings.llamaBuild": "Збірка",
+  "settings.llamaTested": "{{build}}, перевірена з цією версією Otis",
+  "settings.llamaNewer": "{{build}}, новіша за перевірену {{tested}}",
+  "settings.llamaUseTested": "Використати перевірену збірку",
+  "settings.llamaUpdate": "Оновити до {{build}}",
+  "settings.llamaAutoUpdate": "Тримати llama.cpp оновленим",
+  "settings.llamaAutoUpdateDetail":
+    "Переходить на найновішу збірку, коли локальна модель завантажується вперше",
+  "settings.llamaNote":
+    "llama.cpp запускає локальні моделі. Новіші збірки запускають новіші архітектури моделей; кожне завантаження перевіряється контрольною сумою, яку публікує GitHub.",
   "settings.compareNoKey":
     "Оцінки моделей беруться з бенчмарків OpenRouter. Додайте ключ OpenRouter у розділі «Інференс», щоб порівнювати моделі.",
   "settings.compareModel": "Модель",

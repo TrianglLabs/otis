@@ -22,12 +22,13 @@ use crate::transcript::{self, Look, MARGIN, indented, margin};
 
 /// The commands and what each does. `/queue`, `/effort`, `/agents`, and `/locate` are offered only
 /// when they apply.
-const COMMANDS: [(&str, &str); 17] = [
+const COMMANDS: [(&str, &str); 18] = [
     ("/new", "Start a new session"),
     ("/history", "Open a past session"),
     ("/fork", "Branch this session into a new one"),
     ("/model", "Choose a model"),
     ("/connect", "Add a provider's API key or a local model server"),
+    ("/hub", "Add a GGUF model from Hugging Face: /hub <search or link>"),
     ("/queue", "Run a separate follow-up after this turn: /queue <prompt>"),
     ("/copy", "Copy the last answer to the clipboard"),
     ("/effort", "Set the local model's thinking effort"),
@@ -135,6 +136,15 @@ enum Reply {
     Feedback,
     /// A delegated run's transcript, with its title.
     Trace(String),
+    /// Hugging Face repositories a search found.
+    Hub,
+    /// A repository's quantizations, each sized for this computer.
+    Quants,
+    Added,
+    /// The llama.cpp build local models run on, and the newest one.
+    Llama,
+    /// A llama.cpp build or the auto-update switch changed, which relists the builds.
+    LlamaChanged,
 }
 
 struct Attachment {
@@ -154,6 +164,9 @@ enum PickerKind {
     Shown,
     Effort,
     Agents,
+    Hub,
+    Quants,
+    Llama,
 }
 
 #[derive(Default, Clone)]
@@ -165,7 +178,7 @@ struct Row {
     active: bool,
     favorite: bool,
     disabled: bool,
-    /// What Ctrl+X deletes: a downloaded managed-local model, or a session, by its id.
+    /// What Ctrl+X deletes: a downloaded or added local model, or a session, by its id.
     deletable: Option<String>,
     /// A session's workspace folder and session store.
     path: Option<String>,
@@ -424,7 +437,10 @@ impl App {
                     (Err(reason), reply @ Reply::Prompt { .. }) => {
                         self.reply(reply, json!({ "accepted": false, "reason": reason }))
                     }
-                    (Err(reason), Reply::Models | Reply::Catalogs) => {
+                    (
+                        Err(reason),
+                        Reply::Models | Reply::Catalogs | Reply::Hub | Reply::Quants | Reply::Llama,
+                    ) => {
                         self.overlay = None;
                         self.tell(reason, true);
                     }
@@ -462,7 +478,12 @@ impl App {
                 self.state.load(value);
                 self.after_change(false, None);
             }
-            Reply::Op | Reply::Select | Reply::Connected | Reply::Deleted
+            Reply::Op
+            | Reply::Select
+            | Reply::Connected
+            | Reply::Deleted
+            | Reply::Added
+            | Reply::LlamaChanged
                 if accepted == Some(false) =>
             {
                 if !QUIET_REASONS.contains(&reason.as_str()) {
@@ -511,6 +532,7 @@ impl App {
                     context_length: Option<u64>,
                     supports_image_input: bool,
                     has_downloaded_packing: bool,
+                    added: bool,
                     active: bool,
                 }
                 let items: Vec<Item> = serde_json::from_value(value).unwrap_or_default();
@@ -526,7 +548,8 @@ impl App {
                         };
                         detail
                             .push(if item.supports_image_input { "Vision" } else { "Text" }.into());
-                        let local = item.provider == "local" && item.has_downloaded_packing;
+                        let local =
+                            item.provider == "local" && (item.has_downloaded_packing || item.added);
                         Row {
                             key: item
                                 .selection_key
@@ -674,6 +697,152 @@ impl App {
                 match value.get("opened").and_then(Value::as_bool) {
                     Some(true) => self.tell("A feedback draft is open in your email app.", false),
                     _ => self.tell(format!("Write to {address} with your feedback."), false),
+                }
+            }
+            Reply::Hub => {
+                #[derive(Deserialize)]
+                struct Repo {
+                    id: String,
+                    downloads: u64,
+                    likes: u64,
+                }
+                let repos: Vec<Repo> = serde_json::from_value(value).unwrap_or_default();
+                let rows = repos.into_iter().map(|repo| Row {
+                    detail: format!(
+                        "{} downloads · {} likes",
+                        compact(repo.downloads),
+                        compact(repo.likes)
+                    ),
+                    label: repo.id.clone(),
+                    key: repo.id,
+                    ..Row::default()
+                });
+                if let Some(picker) = self.open_picker(PickerKind::Hub) {
+                    picker.rows = rows.collect();
+                    picker.loading = false;
+                }
+            }
+            // Under a heading with the model's window, each quantization says what it would take
+            // here; one that does not fit cannot be chosen.
+            Reply::Quants => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Quant {
+                    id: String,
+                    quant: String,
+                    size_bytes: f64,
+                    fits: bool,
+                    cpu_offload: bool,
+                    context_length: u64,
+                    memory_bytes: f64,
+                    added: bool,
+                    recommended: bool,
+                }
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct View {
+                    repo: String,
+                    display_name: String,
+                    context_length: u64,
+                    supports_image_input: bool,
+                    template_takes_tools: Option<bool>,
+                    quants: Vec<Quant>,
+                }
+                let Ok(view) = serde_json::from_value::<View>(value) else { return };
+                let mut about = vec![
+                    view.display_name,
+                    format!("{} context", context_window(view.context_length)),
+                ];
+                if view.supports_image_input {
+                    about.push("Vision".into());
+                }
+                if view.template_takes_tools == Some(false) {
+                    about.push("its template takes no tools".into());
+                }
+                let best = view.quants.iter().find(|q| q.recommended).map(|q| q.id.clone());
+                let mut rows = vec![Row::header(&view.repo, &about.join(" · "))];
+                rows.extend(view.quants.into_iter().map(|q| {
+                    let memory = gigabytes(q.memory_bytes);
+                    let fit = match (q.fits, q.cpu_offload) {
+                        (false, _) => format!("needs {memory}, more than this computer has"),
+                        (true, offload) => format!(
+                            "runs at {} context in {memory}{}",
+                            context_window(q.context_length),
+                            if offload { ", partly on the CPU" } else { "" }
+                        ),
+                    };
+                    let download = format!("{} download", gigabytes(q.size_bytes));
+                    let best = if q.recommended { "Best fit · " } else { "" };
+                    Row {
+                        key: q.id,
+                        label: q.quant,
+                        detail: format!("{best}{download} · {fit}"),
+                        active: q.added,
+                        disabled: !q.fits,
+                        ..Row::default()
+                    }
+                }));
+                if let Some(picker) = self.open_picker(PickerKind::Quants) {
+                    picker.rows = rows;
+                    picker.loading = false;
+                    picker.selected = best;
+                }
+            }
+            Reply::Added => {
+                self.overlay = None;
+                self.tell("Added. Choose it in /model, which downloads it.", false);
+            }
+            Reply::Llama => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Llama {
+                    build: String,
+                    tested: String,
+                    latest: Option<String>,
+                    auto_update: bool,
+                }
+                let Ok(llama) = serde_json::from_value::<Llama>(value) else { return };
+                let number = |tag: &str| tag[1..].parse::<u64>().unwrap_or(0);
+                let row = |key: &str, label: String, detail: &str| Row {
+                    key: key.into(),
+                    label,
+                    detail: detail.into(),
+                    ..Row::default()
+                };
+                let running = if llama.build == llama.tested {
+                    "tested with this version of Otis".to_string()
+                } else {
+                    format!("newer than the tested {}", llama.tested)
+                };
+                let mut rows =
+                    vec![Row { disabled: true, ..row("build", llama.build.clone(), &running) }];
+                if let Some(latest) = llama.latest.filter(|l| number(l) > number(&llama.build)) {
+                    let about = "the newest build, checked against GitHub's checksum";
+                    rows.push(row("latest", format!("Update to {latest}"), about));
+                }
+                if llama.build != llama.tested {
+                    let about = "the build this version of Otis was tested with";
+                    rows.push(row("tested", format!("Go back to {}", llama.tested), about));
+                }
+                let auto = "moves to the newest build when a local model first loads";
+                rows.push(Row {
+                    active: llama.auto_update,
+                    ..row("auto", "Keep llama.cpp up to date".into(), auto)
+                });
+                if let Some(picker) = self.open_picker(PickerKind::Llama) {
+                    // The row chosen stays, unless the change took it away.
+                    let enabled = |key: &String| rows.iter().any(|r| &r.key == key && !r.disabled);
+                    let kept = picker.selected.take().filter(enabled);
+                    picker.selected = kept.or(rows.get(1).map(|r| r.key.clone()));
+                    picker.rows = rows;
+                    picker.loading = false;
+                }
+            }
+            Reply::LlamaChanged => {
+                self.notice = None;
+                if let Some(picker) = self.open_picker(PickerKind::Llama) {
+                    picker.loading = true;
+                    self.call("getLlamaCpp", vec![], Reply::Llama);
                 }
             }
             Reply::Trace(title) => {
@@ -1083,6 +1252,27 @@ impl App {
                             Reply::Trace(row.label),
                         );
                     }
+                    PickerKind::Hub => {
+                        let (kind, title) = (PickerKind::Quants, "Choose a quantization");
+                        let (method, args) = ("getHuggingFaceModel", vec![json!(row.key)]);
+                        self.open_loading(kind, title, method, args, Reply::Quants);
+                    }
+                    PickerKind::Quants => {
+                        self.tell(format!("Adding {}…", row.label), false);
+                        self.call("addLocalModel", vec![json!(row.key)], Reply::Added);
+                    }
+                    // A build is downloaded and checked before it replaces the running one.
+                    PickerKind::Llama => {
+                        picker.loading = true;
+                        let (method, value) = match row.key.as_str() {
+                            "auto" => ("setLlamaCppAutoUpdate", json!(!row.active)),
+                            build => {
+                                self.tell("Installing llama.cpp…", false);
+                                ("setLlamaCppBuild", json!(build))
+                            }
+                        };
+                        self.call(method, vec![value], Reply::LlamaChanged);
+                    }
                     // Rows are keyed `provider:id`; a shown model hides, a hidden one returns.
                     PickerKind::Shown => {
                         let (provider, id) = row.key.split_once(':').expect("a provider:id key");
@@ -1104,8 +1294,24 @@ impl App {
                             }
                             "shown" => {
                                 let title = "Models in the picker";
-                                let (kind, reply) = (PickerKind::Shown, Reply::Catalogs);
-                                return self.open_loading(kind, title, "listModelCatalogs", reply);
+                                let (kind, method) = (PickerKind::Shown, "listModelCatalogs");
+                                return self.open_loading(
+                                    kind,
+                                    title,
+                                    method,
+                                    vec![],
+                                    Reply::Catalogs,
+                                );
+                            }
+                            "llama" => {
+                                let (kind, method) = (PickerKind::Llama, "getLlamaCpp");
+                                return self.open_loading(
+                                    kind,
+                                    "llama.cpp",
+                                    method,
+                                    vec![],
+                                    Reply::Llama,
+                                );
                             }
                             "thinking" => ("setThinkingVisible", json!(!status.thinking_visible)),
                             "permissions" => {
@@ -1194,6 +1400,13 @@ impl App {
             },
             "/model" => self.open_models(),
             "/connect" => self.open_providers(),
+            "/hub" if argument.is_empty() => {
+                self.tell("Name a model to find: /hub <search or link>", true)
+            }
+            "/hub" => {
+                let (kind, args) = (PickerKind::Hub, vec![json!(argument)]);
+                self.open_loading(kind, "Hugging Face", "searchHuggingFace", args, Reply::Hub);
+            }
             // Through the terminal's clipboard escape, so it reaches the clipboard of the computer
             // the terminal runs on, over SSH too.
             "/copy" => {
@@ -1290,15 +1503,23 @@ impl App {
     }
 
     /// A picker that spins until `method`'s reply fills it.
-    fn open_loading(&mut self, kind: PickerKind, title: &'static str, method: &str, reply: Reply) {
+    fn open_loading(
+        &mut self,
+        kind: PickerKind,
+        title: &'static str,
+        method: &str,
+        args: Vec<Value>,
+        reply: Reply,
+    ) {
         let mut picker = Picker::new(kind, title, Vec::new());
         picker.loading = true;
         self.overlay = Some(Overlay::Picker(picker));
-        self.call(method, vec![], reply);
+        self.call(method, args, reply);
     }
 
     fn open_models(&mut self) {
-        self.open_loading(PickerKind::Model, "Choose a model", "listModels", Reply::Models);
+        let (kind, title) = (PickerKind::Model, "Choose a model");
+        self.open_loading(kind, title, "listModels", vec![], Reply::Models);
     }
 
     /// The hosted providers by key, then the servers on this computer by address.
@@ -1691,6 +1912,7 @@ impl App {
             PickerKind::Model => "enter select · ⌃F favorite · ⌃X delete download · esc close",
             PickerKind::Session => "enter open · ⌃X delete · esc close",
             PickerKind::Shown => "enter show or hide · esc close",
+            PickerKind::Quants => "enter add · esc close",
             _ => "↑↓ choose · enter select · esc close",
         };
         let gap = width.saturating_sub(text::width(picker.title) + text::width(hint));
@@ -2089,6 +2311,7 @@ fn settings_rows(status: &Status) -> Vec<Row> {
     vec![
         row("theme", "Theme", capitalized(&status.theme)),
         row("shown", "Models in the picker", format!("{} hidden", status.hidden_models.len())),
+        row("llama", "llama.cpp", "Update it, or go back to the tested build".into()),
         row("thinking", "Thinking traces", on(status.thinking_visible)),
         row("permissions", "Approve edits and commands", approve.into()),
         row("notify", "Bell when a turn finishes", on(status.notify_on_completion)),
@@ -2126,6 +2349,23 @@ fn first_sentence(text: &str) -> String {
     }
     let cut: String = sentence.chars().take(70).collect();
     format!("{}…", cut.trim_end())
+}
+
+/// Bytes as the desktop's `formatMemory` writes them: whole gigabytes from 10, else one decimal.
+fn gigabytes(bytes: f64) -> String {
+    let gib = bytes / 1_073_741_824.0;
+    let figure = if gib >= 10.0 { format!("{gib:.0}") } else { format!("{gib:.1}") };
+    format!("{} GB", figure.trim_end_matches(".0"))
+}
+
+/// A count the way Hugging Face shows downloads: 48.2K, 1.3M.
+fn compact(count: u64) -> String {
+    let (value, unit) = match count {
+        n if n >= 1_000_000 => (n as f64 / 1_000_000.0, "M"),
+        n if n >= 1_000 => (n as f64 / 1_000.0, "K"),
+        n => return n.to_string(),
+    };
+    format!("{}{unit}", format!("{value:.1}").trim_end_matches(".0"))
 }
 
 /// A context window as the desktop's `formatContextWindow` writes it.
@@ -2242,6 +2482,17 @@ mod tests {
         assert_eq!(context_window(128_000), "128K");
         assert_eq!(context_window(131_072), "128K");
         assert_eq!(context_window(1_050_000), "1.1M");
+    }
+
+    #[test]
+    fn writes_sizes_and_counts_like_the_desktop() {
+        assert_eq!(gigabytes(9.0 * 1_073_741_824.0), "9 GB");
+        assert_eq!(gigabytes(5.46 * 1_073_741_824.0), "5.5 GB");
+        assert_eq!(gigabytes(40.4 * 1_073_741_824.0), "40 GB");
+        assert_eq!(compact(310), "310");
+        assert_eq!(compact(48_200), "48.2K");
+        assert_eq!(compact(2_000), "2K");
+        assert_eq!(compact(1_340_000), "1.3M");
     }
 
     #[test]
