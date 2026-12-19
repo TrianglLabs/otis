@@ -136,16 +136,16 @@ enum Reply {
     Feedback,
     /// A delegated run's transcript, with its title.
     Trace(String),
-    /// Hugging Face repositories a search found.
+    /// Hugging Face repositories: what to add here and what is trending, or a search's.
     Hub,
     /// A repository's quantizations, each sized for this computer.
     Quants,
-    /// A quantization was added, or updated, and its download started.
-    Added,
+    /// The quantization, by id, whose download started, new or an update.
+    Added(String),
     /// The llama.cpp build local models run on, and the newest one.
     Llama,
-    /// A llama.cpp build or the auto-update switch changed, which relists the builds.
-    LlamaChanged,
+    /// A llama.cpp build changed, or with false the auto-update switch, which relists the builds.
+    LlamaChanged(bool),
 }
 
 struct Attachment {
@@ -200,6 +200,8 @@ struct Picker {
     /// The selected row's key, kept across refreshes and filtering.
     selected: Option<String>,
     loading: bool,
+    /// The call whose answer lists the rows; an answer to any other is stale.
+    request: Option<u64>,
     /// The row a first Ctrl+X asked to delete; a second deletes it, any other key forgets it.
     armed: Option<String>,
 }
@@ -207,7 +209,8 @@ struct Picker {
 impl Picker {
     fn new(kind: PickerKind, title: &'static str, rows: Vec<Row>) -> Self {
         let selected = rows.iter().find(|row| row.active && !row.header).map(|row| row.key.clone());
-        Self { kind, title, query: String::new(), rows, selected, loading: false, armed: None }
+        let query = String::new();
+        Self { kind, title, query, rows, selected, loading: false, request: None, armed: None }
     }
 
     /// The rows the query matches, by their text or their section's (a provider's name finds its
@@ -300,6 +303,10 @@ pub struct App {
     /// The session on screen, by workspace path and id.
     session: Option<(String, String)>,
     overlay: Option<Overlay>,
+    /// The Hugging Face list a repository's quantizations go back to.
+    back: Option<Overlay>,
+    /// A quantization is being added; another waits for its answer, as on the desktop.
+    adding: bool,
     /// The model catalog as last listed, before favorites are arranged.
     catalog: Vec<Row>,
     /// Every provider's models by provider, id, and name, hidden ones included.
@@ -344,6 +351,8 @@ impl App {
             resets: 0,
             session: None,
             overlay: None,
+            back: None,
+            adding: false,
             catalog: Vec::new(),
             catalogs: Vec::new(),
             menu_index: 0,
@@ -427,6 +436,16 @@ impl App {
         match incoming {
             Incoming::Reply { id, result } => {
                 let Some(reply) = self.pending.remove(&id) else { return };
+                let asked =
+                    matches!(&self.overlay, Some(Overlay::Picker(p)) if p.request == Some(id));
+                if !asked
+                    && matches!(
+                        reply,
+                        Reply::Models | Reply::Catalogs | Reply::Hub | Reply::Quants | Reply::Llama
+                    )
+                {
+                    return;
+                }
                 // Offline, the release check fails quietly; without a snapshot there is no UI.
                 match (result, reply) {
                     (Ok(value), reply) => self.reply(reply, value),
@@ -435,9 +454,10 @@ impl App {
                         self.exited = Some(format!("Otis could not start: {reason}"));
                         self.done = true;
                     }
-                    (Err(reason), reply @ (Reply::Prompt { .. } | Reply::LlamaChanged)) => {
-                        self.reply(reply, json!({ "accepted": false, "reason": reason }))
-                    }
+                    (
+                        Err(reason),
+                        reply @ (Reply::Prompt { .. } | Reply::LlamaChanged(_) | Reply::Added(_)),
+                    ) => self.reply(reply, json!({ "accepted": false, "reason": reason })),
                     (
                         Err(reason),
                         Reply::Models | Reply::Catalogs | Reply::Hub | Reply::Quants | Reply::Llama,
@@ -474,12 +494,31 @@ impl App {
         let width = self.size.0 as usize;
         let accepted = value.get("accepted").or(value.get("ok")).and_then(Value::as_bool);
         let reason = value.get("reason").and_then(Value::as_str).unwrap_or_default().to_string();
+        // Refused or done: another quantization may be added, and the builds list again, which
+        // ends the picker's wait.
+        match &reply {
+            Reply::Added(_) => self.adding = false,
+            Reply::LlamaChanged(installing) => {
+                if *installing {
+                    self.notice = None;
+                }
+                if self.open_picker(PickerKind::Llama).is_some() {
+                    self.relist("getLlamaCpp", vec![], Reply::Llama);
+                }
+            }
+            _ => {}
+        }
         match reply {
             Reply::Snapshot => {
                 self.state.load(value);
                 self.after_change(false, None);
             }
-            Reply::Op | Reply::Select | Reply::Connected | Reply::Deleted | Reply::Added
+            Reply::Op
+            | Reply::Select
+            | Reply::Connected
+            | Reply::Deleted
+            | Reply::Added(_)
+            | Reply::LlamaChanged(_)
                 if accepted == Some(false) =>
             {
                 if !QUIET_REASONS.contains(&reason.as_str()) {
@@ -509,9 +548,8 @@ impl App {
                 self.open_models();
             }
             Reply::Deleted => {
-                if let Some(picker) = self.open_picker(PickerKind::Model) {
-                    picker.loading = true;
-                    self.call("listModels", vec![], Reply::Models);
+                if self.open_picker(PickerKind::Model).is_some() {
+                    self.relist("listModels", vec![], Reply::Models);
                 }
             }
             Reply::Models => {
@@ -725,14 +763,19 @@ impl App {
                     }));
                     detail.extend(repo.context_length.map(context_window));
                     detail.push(if repo.supports_image_input { "Vision" } else { "Text" }.into());
-                    // As Hugging Face counts them: 310, 48.2K, 1.3M.
-                    let (count, unit) = match repo.downloads {
-                        n if n >= 1_000_000 => (n as f64 / 1e6, "M"),
-                        n if n >= 1_000 => (n as f64 / 1e3, "K"),
-                        n => (n as f64, ""),
+                    // In the desktop's compact notation: 310, 4.8K, 48K, 1.3M.
+                    let n = repo.downloads as f64;
+                    let (count, unit) = match n {
+                        n if n >= 999_500.0 => (n / 1e6, "M"),
+                        n if n >= 999.5 => (n / 1e3, "K"),
+                        n => (n, ""),
                     };
-                    let count = format!("{count:.1}");
-                    detail.push(format!("{}{unit} downloads", count.trim_end_matches(".0")));
+                    let count = if count < 10.0 {
+                        format!("{count:.1}").trim_end_matches(".0").to_string()
+                    } else {
+                        format!("{count:.0}")
+                    };
+                    detail.push(format!("{count}{unit} downloads"));
                     // A fit goes unsaid, as on the desktop.
                     match repo.fit.as_deref() {
                         Some("offload") => detail.push("Runs partly on the CPU".into()),
@@ -842,9 +885,11 @@ impl App {
                 }
             }
             // Only the quantizations it came from close; the user may have moved on meanwhile.
-            Reply::Added => {
-                if self.open_picker(PickerKind::Quants).is_some() {
+            Reply::Added(id) => {
+                let from = self.open_picker(PickerKind::Quants);
+                if from.is_some_and(|picker| picker.rows.iter().any(|row| row.key == id)) {
                     self.overlay = None;
+                    self.back = None;
                 }
                 self.tell("Downloading; the footer shows how far.", false);
             }
@@ -859,33 +904,38 @@ impl App {
                 }
                 let llama: Llama = serde_json::from_value(value).expect("the llama.cpp builds");
                 let number = |tag: &str| tag[1..].parse::<u64>().unwrap_or(0);
-                let row = |key: &str, label: String, detail: &str| Row {
+                let row = |key: &str, label: &str, detail: &str| Row {
                     key: key.into(),
-                    label,
+                    label: label.into(),
                     detail: detail.into(),
                     ..Row::default()
                 };
-                // Build tags are left out, as on the desktop.
-                let newer = llama.latest.is_some_and(|l| number(&l) > number(&llama.build));
+                // Build tags are left out, and the actions ordered, as on the desktop.
+                let newer = llama.latest.as_ref().is_some_and(|l| number(l) > number(&llama.build));
                 let running = if llama.build == llama.tested {
                     "tested with this version of Otis"
                 } else {
                     "newer than the version Otis was tested with"
                 };
-                let state = if newer { "Update available" } else { "Up to date" };
-                let mut rows = vec![Row { disabled: true, ..row("build", state.into(), running) }];
-                if newer {
-                    let about = "the newest version, checked against GitHub's checksum";
-                    rows.push(row("latest", "Update".into(), about));
-                }
+                // Without GitHub's answer, whether a newer build is out goes unsaid.
+                let state = match (&llama.latest, newer) {
+                    (None, _) => "Current version",
+                    (_, true) => "Update available",
+                    _ => "Up to date",
+                };
+                let mut rows = vec![Row { disabled: true, ..row("build", state, running) }];
                 if llama.build != llama.tested {
                     let about = "the version this release of Otis was tested with";
-                    rows.push(row("tested", "Use tested version".into(), about));
+                    rows.push(row("tested", "Use tested version", about));
+                }
+                if newer {
+                    let about = "the newest version, checked against GitHub's checksum";
+                    rows.push(row("latest", "Update", about));
                 }
                 let auto = "moves to the newest version when a local model first loads";
                 rows.push(Row {
                     active: llama.auto_update,
-                    ..row("auto", "Update automatically".into(), auto)
+                    ..row("auto", "Update automatically", auto)
                 });
                 if let Some(picker) = self.open_picker(PickerKind::Llama) {
                     // The row chosen stays, unless the change took it away.
@@ -898,16 +948,7 @@ impl App {
                     picker.loading = false;
                 }
             }
-            // Refused or done, the builds are listed again, which ends the picker's wait.
-            Reply::LlamaChanged => {
-                self.notice = None;
-                if accepted == Some(false) && !QUIET_REASONS.contains(&reason.as_str()) {
-                    self.tell(reason, true);
-                }
-                if self.open_picker(PickerKind::Llama).is_some() {
-                    self.call("getLlamaCpp", vec![], Reply::Llama);
-                }
-            }
+            Reply::LlamaChanged(_) => {}
             Reply::Trace(title) => {
                 let entries =
                     protocol::entries_from(value.get("entries").cloned().unwrap_or_default());
@@ -1212,11 +1253,13 @@ impl App {
         let Some(Overlay::Picker(picker)) = &mut self.overlay else { return };
         let armed = picker.armed.take();
         match key.code {
+            // A repository's quantizations go back to the list it was opened from.
             KeyCode::Esc => {
-                if picker.kind == PickerKind::Model {
+                let kind = picker.kind;
+                if kind == PickerKind::Model {
                     self.op("cancelModelSelection", vec![]);
                 }
-                self.overlay = None;
+                self.overlay = if kind == PickerKind::Quants { self.back.take() } else { None };
             }
             KeyCode::Up => picker.step(-1),
             KeyCode::Down => picker.step(1),
@@ -1315,16 +1358,29 @@ impl App {
                             Reply::Trace(row.label),
                         );
                     }
-                    PickerKind::Hub => self.open_loading(
-                        PickerKind::Quants,
-                        "Choose a quantization",
-                        "getHuggingFaceModel",
-                        vec![json!(row.key)],
-                        Reply::Quants,
-                    ),
+                    PickerKind::Hub => {
+                        self.back = self.overlay.take();
+                        self.open_loading(
+                            PickerKind::Quants,
+                            "Choose a quantization",
+                            "getHuggingFaceModel",
+                            vec![json!(row.key)],
+                            Reply::Quants,
+                        );
+                    }
+                    // A quantization downloading stops, as the desktop's ring does; another
+                    // starts, one at a time.
                     PickerKind::Quants => {
+                        let status = self.state.status.model_downloads.get(&row.key);
+                        if status.is_some_and(|status| status.kind == "progress") {
+                            return self.op("cancelModelDownload", vec![json!(row.key)]);
+                        }
+                        if self.adding {
+                            return;
+                        }
+                        self.adding = true;
                         self.tell(format!("Getting {}…", row.label), false);
-                        self.call("addLocalModel", vec![json!(row.key)], Reply::Added);
+                        self.call("addLocalModel", vec![json!(row.key)], Reply::Added(row.key));
                     }
                     // One change at a time: the builds relist when it lands.
                     PickerKind::Llama => {
@@ -1332,15 +1388,21 @@ impl App {
                             return;
                         }
                         picker.loading = true;
-                        let (method, value) = match row.key.as_str() {
-                            "auto" => ("setLlamaCppAutoUpdate", json!(!row.active)),
-                            // Downloaded and checked before it replaces the running one.
-                            build => {
-                                self.tell("Installing llama.cpp…", false);
-                                ("setLlamaCppBuild", json!(build))
-                            }
-                        };
-                        self.call(method, vec![value], Reply::LlamaChanged);
+                        if row.key == "auto" {
+                            let args = vec![json!(!row.active)];
+                            return self.call(
+                                "setLlamaCppAutoUpdate",
+                                args,
+                                Reply::LlamaChanged(false),
+                            );
+                        }
+                        // Downloaded and checked before it replaces the running one.
+                        self.tell("Installing llama.cpp…", false);
+                        self.call(
+                            "setLlamaCppBuild",
+                            vec![json!(row.key)],
+                            Reply::LlamaChanged(true),
+                        );
                     }
                     // Rows are keyed `provider:id`; a shown model hides, a hidden one returns.
                     PickerKind::Shown => {
@@ -1362,22 +1424,19 @@ impl App {
                                 return self.picker(PickerKind::Theme, "Theme", rows.collect());
                             }
                             "shown" => {
-                                let title = "Models in the picker";
-                                let (kind, method) = (PickerKind::Shown, "listModelCatalogs");
                                 return self.open_loading(
-                                    kind,
-                                    title,
-                                    method,
+                                    PickerKind::Shown,
+                                    "Models in the picker",
+                                    "listModelCatalogs",
                                     vec![],
                                     Reply::Catalogs,
                                 );
                             }
                             "llama" => {
-                                let (kind, method) = (PickerKind::Llama, "getLlamaCpp");
                                 return self.open_loading(
-                                    kind,
+                                    PickerKind::Llama,
                                     "llama.cpp",
-                                    method,
+                                    "getLlamaCpp",
                                     vec![],
                                     Reply::Llama,
                                 );
@@ -1582,15 +1641,22 @@ impl App {
         args: Vec<Value>,
         reply: Reply,
     ) {
-        let mut picker = Picker::new(kind, title, Vec::new());
+        self.overlay = Some(Overlay::Picker(Picker::new(kind, title, Vec::new())));
+        self.relist(method, args, reply);
+    }
+
+    /// Asks for the open picker's rows. Only this answer fills it: one the user left, or replaced
+    /// with another, drops an answer that arrives late.
+    fn relist(&mut self, method: &str, args: Vec<Value>, reply: Reply) {
+        let id = self.runtime.call(method, args);
+        self.pending.insert(id, reply);
+        let Some(Overlay::Picker(picker)) = &mut self.overlay else { return };
         picker.loading = true;
-        self.overlay = Some(Overlay::Picker(picker));
-        self.call(method, args, reply);
+        picker.request = Some(id);
     }
 
     fn open_models(&mut self) {
-        let (kind, title) = (PickerKind::Model, "Choose a model");
-        self.open_loading(kind, title, "listModels", vec![], Reply::Models);
+        self.open_loading(PickerKind::Model, "Choose a model", "listModels", vec![], Reply::Models);
     }
 
     /// The hosted providers by key, then the servers on this computer by address.
@@ -1903,9 +1969,18 @@ impl App {
         } else if let Some(error) = &status.model_error {
             left.push(Span::styled(format!(" · {error}"), Style::new().fg(theme.pink)));
         }
-        // Named, as `Ornith-9B Q4_K_M`, since the model beside them is another.
+        // Named, as `Ornith-9B Q4_K_M`, since the model beside them is another: the repository
+        // without its owner or GGUF suffix, as the desktop names it, then the quantization.
         for (id, download) in &status.model_downloads {
-            let name = id.rsplit('/').next().unwrap_or(id).replace("-GGUF:", " ");
+            let (repo, quant) = id.rsplit_once(':').unwrap_or((id, ""));
+            let repo = &repo[repo.rfind('/').map_or(0, |at| at + 1)..];
+            let tail = repo.len().saturating_sub(5);
+            let suffix = repo.get(tail..).filter(|s| {
+                s.len() == 5
+                    && s.starts_with(['-', '_', '.'])
+                    && s[1..].eq_ignore_ascii_case("gguf")
+            });
+            let name = format!("{} {quant}", if suffix.is_some() { &repo[..tail] } else { repo });
             let color = if download.kind == "error" { theme.pink } else { theme.accent_ink };
             left.push(Span::styled(
                 format!(" · {name}: {}", download.label),
@@ -1989,7 +2064,7 @@ impl App {
             PickerKind::Model => "enter select · ⌃F favorite · ⌃X delete download · esc close",
             PickerKind::Session => "enter open · ⌃X delete · esc close",
             PickerKind::Shown => "enter show or hide · esc close",
-            PickerKind::Quants => "enter add · esc close",
+            PickerKind::Quants => "enter download or stop · esc back",
             _ => "↑↓ choose · enter select · esc close",
         };
         let gap = width.saturating_sub(text::width(picker.title) + text::width(hint));
@@ -2029,8 +2104,15 @@ impl App {
             .unwrap_or(0);
         let start =
             selected.saturating_sub(PICKER_ROWS / 2).min(rows.len().saturating_sub(PICKER_ROWS));
-        let load =
-            self.state.status.model_load.as_ref().filter(|_| picker.kind == PickerKind::Model);
+        // A model's load, or a quantization's download, reads in place of its detail.
+        let status = &self.state.status;
+        let progress = |key: &str| match picker.kind {
+            PickerKind::Model => {
+                status.model_load.as_ref().filter(|load| load.model_id == key).map(|l| &l.status)
+            }
+            PickerKind::Quants => status.model_downloads.get(key),
+            _ => None,
+        };
         for (index, row) in rows.iter().enumerate().skip(start).take(PICKER_ROWS) {
             if row.header {
                 let style = Style::new().fg(theme.faint).add_modifier(Modifier::BOLD);
@@ -2048,13 +2130,13 @@ impl App {
                 (false, true) => theme.accent_ink,
                 (false, false) => theme.text,
             };
-            let (detail, detail_ink) = match load.filter(|load| load.model_id == row.key) {
+            let (detail, detail_ink) = match progress(&row.key) {
                 _ if picker.armed.as_ref() == Some(&row.key) => {
                     ("⌃X again to delete".to_string(), theme.pink)
                 }
-                Some(load) => {
-                    let error = load.status.kind == "error";
-                    (load.status.label.clone(), if error { theme.pink } else { theme.accent_ink })
+                Some(status) => {
+                    let error = status.kind == "error";
+                    (status.label.clone(), if error { theme.pink } else { theme.accent_ink })
                 }
                 None => (row.detail.clone(), theme.dim),
             };

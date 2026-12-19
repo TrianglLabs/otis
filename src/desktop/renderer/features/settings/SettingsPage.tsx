@@ -79,6 +79,7 @@ import type {
   HubQuant,
   HubRepoView,
   ModelCatalogs,
+  ModelSelectResult,
   OtherAgentId,
   OtherAgentImport,
   ServeStatus,
@@ -1096,11 +1097,12 @@ function LocalServerRow({
 
 /**
  * Every keyed hosted provider's catalog and the local models this machine can run, one provider
- * at a time behind a tab strip, with a visibility switch per model under its vendor. A search
- * narrows the catalog, the models it matches can be shown or hidden together, and a long one
- * pages. The catalogs load when the tab opens and again when a key is added or removed or a
- * download ends; the switches follow the status stream, so a toggle lands when the main process
- * has persisted it. A model added from Hugging Face downloads, updates, and goes from here.
+ * at a time, with a visibility switch per model under its vendor. A search narrows the catalog,
+ * the models it matches can be shown or hidden together, and a long one pages. The catalogs load
+ * when the tab opens and again when a key is added or removed, a download ends, or a model is
+ * removed; the switches follow the status stream, so a toggle lands when the main process has
+ * persisted it. A model added from Hugging Face downloads, updates, and is removed, after a
+ * confirmation, from here.
  */
 function ModelVisibilitySettings({
   configured,
@@ -1122,8 +1124,9 @@ function ModelVisibilitySettings({
   const [query, setQuery] = useState("")
   // The model whose card stands in for the list.
   const [detailId, setDetailId] = useState<string>()
-  const [removing, setRemoving] = useState(false)
-  const [updating, setUpdating] = useState(false)
+  // An update or removal under way; the row asking whether to remove its model.
+  const [acting, setActing] = useState(false)
+  const [confirming, setConfirming] = useState<string>()
   const [actionError, setActionError] = useState<string>()
   // Downloaded models from Hugging Face whose repository has changed their files.
   const [updates, setUpdates] = useState<string[]>([])
@@ -1167,18 +1170,24 @@ function ModelVisibilitySettings({
         if (!cancelled) setFailed(true)
       },
     )
-    // Optional, and OpenRouter's: without them, the rows and cards go without scores.
-    if (configured.openrouter)
-      void api.listModelScores().then(
-        (result) => {
-          if (!cancelled) setScores(result)
-        },
-        () => {},
-      )
     return () => {
       cancelled = true
     }
-  }, [api, keyed, configured.openrouter, revision])
+  }, [api, keyed, revision])
+  // Optional, and OpenRouter's: without them, the rows and cards go without scores.
+  useEffect(() => {
+    if (!configured.openrouter) return
+    let cancelled = false
+    void api.listModelScores().then(
+      (result) => {
+        if (!cancelled) setScores(result)
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api, configured.openrouter])
   useDownloadEnded(downloads, () => setRevision((count) => count + 1))
   // Asked of Hugging Face when the local models open and again after each download.
   const local = provider === "local"
@@ -1197,20 +1206,15 @@ function ModelVisibilitySettings({
   }, [api, local, revision])
   const hidden = (id: string) => hiddenModels.includes(modelKey(provider, id))
   const allShown = matches.every((model) => !hidden(model.id))
-  // An added model goes with its files; the list then reloads without it.
-  const remove = async (id: string) => {
-    setRemoving(true)
-    const result = await api.deleteLocalModel(id)
-    setRemoving(false)
-    if (!result.ok) return setActionError(result.reason)
-    setActionError(undefined)
-    setRevision((count) => count + 1)
-  }
-  const update = async (id: string) => {
-    setUpdating(true)
-    const result = await api.addLocalModel(id)
-    setUpdating(false)
+  // A removal, its files with it, reloads the list without the model; an update shows as its
+  // download.
+  const act = async (run: () => Promise<SessionOpResult | ModelSelectResult>, reload: boolean) => {
+    setActing(true)
+    const result = await run()
+    setActing(false)
+    setConfirming(undefined)
     setActionError(result.ok ? undefined : result.reason)
+    if (result.ok && reload) setRevision((count) => count + 1)
   }
   return (
     <div className="settingsGroup">
@@ -1226,6 +1230,8 @@ function ModelVisibilitySettings({
                 setChosen(entry)
                 setQuery("")
                 setDetailId(undefined)
+                setConfirming(undefined)
+                setActionError(undefined)
                 pager.onPage(0)
               }}
             >
@@ -1255,7 +1261,7 @@ function ModelVisibilitySettings({
                 spellCheck={false}
                 autoComplete="off"
               />
-              {pager.pages > 1 ? <Pager {...pager} /> : null}
+              <Pager {...pager} />
               {matches.length > 0 ? (
                 <Button
                   size="sm"
@@ -1272,17 +1278,21 @@ function ModelVisibilitySettings({
               ) : null}
             </div>
           ) : null}
-          {failed ? (
-            <div className="settingsRow settings-message settings-error">
-              {t("settings.hostedModelsFailed")}
-            </div>
-          ) : catalogs === undefined ? (
-            <CubeLoader label={t("common.loadingModels")} />
+          {/* A reload that fails keeps the list it would have refreshed. */}
+          {catalogs === undefined ? (
+            failed ? (
+              <div className="settingsRow settings-message settings-error">
+                {t("settings.hostedModelsFailed")}
+              </div>
+            ) : (
+              <CubeLoader label={t("common.loadingModels")} />
+            )
           ) : shown.length ? (
             shown.map(({ vendor, item: model }, index) => {
               const download = downloads[model.id]
-              const failed = download?.kind === "error" ? " settings-error" : ""
+              const error = download?.kind === "error" ? " settings-error" : ""
               const added = "added" in model && model.added
+              const name = model.displayName
               return (
                 <Fragment key={model.id}>
                   {(vendor || groups.length > 1) && vendor !== shown[index - 1]?.vendor ? (
@@ -1299,53 +1309,78 @@ function ModelVisibilitySettings({
                           <span className="settingsSkill-tag">{t("settings.huggingFace")}</span>
                         ) : null}
                       </span>
-                      <span className={`settingsRow-meta settingsRow-detail${failed}`}>
-                        {download?.label ?? (
-                          <ModelDetail
-                            item={model}
-                            intelligence={scoreOf(scores, model)?.intelligence}
-                          />
-                        )}
+                      <span className={`settingsRow-meta settingsRow-detail${error}`}>
+                        {confirming === model.id
+                          ? t("models.deleteNameConfirm", { name })
+                          : (download?.label ?? (
+                              <ModelDetail
+                                item={model}
+                                intelligence={scoreOf(scores, model)?.intelligence}
+                              />
+                            ))}
                       </span>
                     </span>
+                    {/* Removing asks first, as the model picker does. */}
                     <span className="settingsModels-actions">
-                      {hasModelCard(model) ? (
-                        <IconButton
-                          icon={Info}
-                          label={t("models.cardAbout", { name: model.displayName })}
-                          size={22}
-                          onClick={() => setDetailId(model.id)}
-                        />
-                      ) : null}
-                      {download?.kind === "progress" ? (
-                        <ProgressStop
-                          percent={download.percent}
-                          label={t("settings.hubCancel", { name: model.displayName })}
-                          onClick={() => void api.cancelModelDownload(model.id)}
-                        />
-                      ) : added ? (
+                      {confirming === model.id ? (
                         <>
-                          {updates.includes(model.id) ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirming(undefined)}
+                          >
+                            {t("palette.keep")}
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            busy={acting}
+                            onClick={() => void act(() => api.deleteLocalModel(model.id), true)}
+                          >
+                            {t("palette.delete")}
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          {hasModelCard(model) ? (
                             <IconButton
-                              icon={Download}
-                              label={t("settings.hubUpdateName", { name: model.displayName })}
+                              icon={Info}
+                              label={t("models.cardAbout", { name })}
                               size={22}
-                              disabled={updating}
-                              onClick={() => void update(model.id)}
+                              onClick={() => setDetailId(model.id)}
                             />
                           ) : null}
-                          <IconButton
-                            icon={Trash2}
-                            label={t("settings.hubRemove", { name: model.displayName })}
-                            size={22}
-                            disabled={removing}
-                            onClick={() => void remove(model.id)}
-                          />
+                          {download?.kind === "progress" ? (
+                            <ProgressStop
+                              percent={download.percent}
+                              label={t("settings.hubCancel", { name })}
+                              onClick={() => void api.cancelModelDownload(model.id)}
+                            />
+                          ) : added ? (
+                            <>
+                              {updates.includes(model.id) ? (
+                                <IconButton
+                                  icon={Download}
+                                  label={t("settings.hubUpdateName", { name })}
+                                  size={22}
+                                  disabled={acting}
+                                  onClick={() => void act(() => api.addLocalModel(model.id), false)}
+                                />
+                              ) : null}
+                              <IconButton
+                                icon={Trash2}
+                                label={t("settings.hubRemove", { name })}
+                                size={22}
+                                disabled={acting}
+                                onClick={() => setConfirming(model.id)}
+                              />
+                            </>
+                          ) : null}
                         </>
-                      ) : null}
+                      )}
                     </span>
                     <Toggle
-                      label={t("settings.showModel", { name: model.displayName })}
+                      label={t("settings.showModel", { name })}
                       checked={!hidden(model.id)}
                       onChange={(visible) =>
                         void api.setModelsHidden(provider, [model.id], !visible)
@@ -1397,6 +1432,9 @@ function LlamaCppSettings() {
           <span className="settingsRow-label" title={status?.build}>
             {!status ? (
               t("updates.checking")
+            ) : !status.latest ? (
+              // GitHub did not answer, so whether a newer build is out goes unsaid.
+              t(status.build === status.tested ? "settings.llamaTested" : "settings.llamaNewer")
             ) : (
               <>
                 {t(newer ? "settings.llamaAvailable" : "settings.llamaCurrent")}
@@ -1441,11 +1479,7 @@ function LlamaCppSettings() {
             label={t("settings.llamaAutoUpdate")}
             checked={status?.autoUpdate ?? false}
             disabled={!status || llama.pending}
-            onChange={(enabled) =>
-              void llama.change(() =>
-                api.setLlamaCppAutoUpdate(enabled).then(() => ({ ok: true as const })),
-              )
-            }
+            onChange={(enabled) => void llama.change(() => api.setLlamaCppAutoUpdate(enabled))}
           />
         </div>
         {llama.error ? (
@@ -1456,8 +1490,6 @@ function LlamaCppSettings() {
     </div>
   )
 }
-
-const HUB_PAGE = 10
 
 /** A repository's model, without its publisher or the GGUF suffix. */
 const hubName = (id: string) => id.slice(id.indexOf("/") + 1).replace(/[-_.]GGUF$/i, "")
@@ -1484,7 +1516,7 @@ function HubFacts({ repo, row }: { repo: HubRepoView; row?: boolean }) {
   const modality = repo.supportsImageInput ? "vision" : "text"
   parts.push([
     "modality",
-    <span className={`modelPicker-modality modelPicker-modality-${modality}`}>
+    <span className="modelPicker-modality">
       <Icon icon={repo.supportsImageInput ? Eye : TextIcon} size={11} />
       {t(`models.${modality}`)}
     </span>,
@@ -1532,12 +1564,15 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
   const [repos, setRepos] = useState<HubRepoView[]>()
   const [repo, setRepo] = useState<string>()
   const [model, setModel] = useState<HubModelView>()
-  const [hubError, setHubError] = useState<string>()
+  // Each request's failure is its own, so one cannot stand in for another's answer.
+  const [discoveryError, setDiscoveryError] = useState<string>()
+  const [searchError, setSearchError] = useState<string>()
+  const [repoError, setRepoError] = useState<string>()
   const [adding, setAdding] = useState<string>()
   const [addError, setAddError] = useState<string>()
   const text = query.trim()
   const listed = text || author ? repos : discovery?.trending
-  const { shown, pager } = usePage(listed ?? [], HUB_PAGE)
+  const { shown, pager } = usePage(listed ?? [], MODELS_PAGE)
   useEffect(() => {
     let cancelled = false
     void api.discoverHuggingFace().then(
@@ -1545,7 +1580,7 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
         if (!cancelled) setDiscovery(found)
       },
       (error: Error) => {
-        if (!cancelled) setHubError(error.message)
+        if (!cancelled) setDiscoveryError(error.message)
       },
     )
     return () => {
@@ -1554,7 +1589,7 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
   }, [api])
   useEffect(() => {
     setRepos(undefined)
-    setHubError(undefined)
+    setSearchError(undefined)
     if (!text && !author) return
     let cancelled = false
     // Typing settles before Hugging Face is asked.
@@ -1564,7 +1599,7 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
           if (!cancelled) setRepos(found)
         },
         (error: Error) => {
-          if (!cancelled) setHubError(error.message)
+          if (!cancelled) setSearchError(error.message)
         },
       )
     }, 300)
@@ -1576,7 +1611,7 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
   useEffect(() => {
     setModel(undefined)
     setAddError(undefined)
-    setHubError(undefined)
+    setRepoError(undefined)
     if (!repo) return
     let cancelled = false
     void api.getHuggingFaceModel(repo).then(
@@ -1584,7 +1619,7 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
         if (!cancelled) setModel(found)
       },
       (error: Error) => {
-        if (!cancelled) setHubError(error.message)
+        if (!cancelled) setRepoError(error.message)
       },
     )
     return () => {
@@ -1638,8 +1673,8 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
               </span>
             </span>
           </div>
-          {hubError ? (
-            error(hubError)
+          {repoError ? (
+            error(repoError)
           ) : !model ? (
             <CubeLoader label={t("settings.hubReading")} />
           ) : (
@@ -1707,9 +1742,9 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
     )
 
   if (!discovery)
-    return hubError ? (
+    return discoveryError ? (
       <div className="settingsGroup">
-        <div className="settingsSurface">{error(hubError)}</div>
+        <div className="settingsSurface">{error(discoveryError)}</div>
       </div>
     ) : (
       <CubeLoader label={t("settings.hubDiscovering")} />
@@ -1773,10 +1808,10 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
                 spellCheck={false}
                 autoComplete="off"
               />
-              {pager.pages > 1 ? <Pager {...pager} /> : null}
+              <Pager {...pager} />
             </div>
-            {hubError ? (
-              error(hubError)
+            {searchError ? (
+              error(searchError)
             ) : !listed ? (
               <CubeLoader label={t("settings.hubSearching")} />
             ) : shown.length ? (

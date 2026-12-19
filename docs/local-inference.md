@@ -230,10 +230,11 @@ changed shows **Update** there, and its row in Discover reads **Update** instead
 `/hub` marks it "Update available", and choosing it downloads the update. A commit that changes other files offers
 nothing.
 
-The update downloads beside the old files, which keep serving until every new file is verified; only then do they
-replace the old ones and the model move to the new commit. Stopping an update keeps the model as it was. A model
-already loaded switches to the new files the next time it loads; on Windows, which cannot replace a file in use,
-switch to another model first. Choosing a model in the picker while its update downloads waits for the download.
+The update downloads into its own folder beside the old files, which keep serving until every new file is
+verified; only then does the model move to the new commit and the old files go. Stopping an update removes only
+what it downloaded and keeps the model as it was. Choosing the model while its update downloads loads the version
+already here; a model already loaded switches to the new files the next time it loads. On Windows, which cannot
+remove a file in use, switch to another model before updating the one loaded.
 
 Models from Hugging Face are the user's choice: Otis does not vet them, and whether one calls tools well is up to
 the model. When a repository's chat template takes no tools, Otis says so before it downloads.

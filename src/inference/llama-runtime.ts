@@ -682,8 +682,12 @@ export class LlamaCppRuntime {
    * Downloads and installs the runtime a model starts on ahead of its first start, so it can start
    * later without a network, then removes the bundles no release pins any more.
    */
-  async installRuntime(hardware: HardwareProbe, signal: AbortSignal) {
-    const { binaryRoot } = await this.#ensureBundle(hardware, signal)
+  async installRuntime(
+    hardware: HardwareProbe,
+    signal: AbortSignal,
+    onProgress?: (progress: LocalLoadProgress) => void,
+  ) {
+    const { binaryRoot } = await this.#ensureBundle(hardware, signal, onProgress)
     await removeUnpinnedRuntimeBundles(binaryRoot, hardware, this.release)
   }
 
@@ -1230,6 +1234,8 @@ async function removeUnpinnedRuntimeBundles(
   }
   const { platform, arch } = hardware
   const pinned = llamaRuntimeReleaseTag({ platform, arch, backend: "cpu" })
+  // An update this release of Otis has pinned past is stale too.
+  const current = llamaRuntimeReleaseTag(hardware, release)
   // The 13.4 release is pinned for its CUDA 13.4 bundle alone.
   const cuda13_4 = `${CUDA_13_4_RELEASE_TAG}-cuda-13.4`
   // Bundles of Prism's retired llama.cpp fork (prism-b…) count as stale too.
@@ -1239,7 +1245,7 @@ async function removeUnpinnedRuntimeBundles(
       entry.isDirectory() &&
       tag !== undefined &&
       tag !== pinned &&
-      tag !== release?.tag &&
+      tag !== current &&
       entry.name !== cuda13_4
     )
   })

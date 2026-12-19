@@ -646,20 +646,30 @@ export class ModelHost {
       if (!spec) throw new Error(`Unknown local model: ${model.id}`)
       const hardware = await detectHardware()
       options.signal.throwIfAborted()
-      // Once a run, a user who keeps llama.cpp current moves to the newest build, which then
-      // downloads as this load's first step. Offline, the build in use serves.
-      // A load cancelled meanwhile leaves the check to the next.
+      // Once a run, a user who keeps llama.cpp current moves to the newest build, installed as
+      // this load's first step and saved only once installed. Offline, or if its download
+      // fails, the build in use serves; a load cancelled meanwhile leaves the check to the next.
       if (this.llamaAutoUpdate && !this.#llamaChecked) {
         const latest = await latestLlamaCppRelease(hardware, { signal: options.signal }).catch(
           () => undefined,
         )
         options.signal.throwIfAborted()
-        this.#llamaChecked = true
-        const current = llamaRuntimeReleaseTag(hardware, this.llama.release)
+        const previous = this.llama.release
+        const current = llamaRuntimeReleaseTag(hardware, previous)
         if (latest && Number(latest.tag.slice(1)) > Number(current.slice(1))) {
           this.llama.release = latest
-          await saveLlamaCpp({ release: latest, autoUpdate: true })
+          try {
+            await this.llama.installRuntime(hardware, options.signal, (progress) => {
+              if (prepareId === this.#prepareId && !options.signal.aborted && !exiting())
+                options.onLocalProgress?.(progress)
+            })
+            await saveLlamaCpp({ release: latest, autoUpdate: true })
+          } catch {
+            this.llama.release = previous
+            options.signal.throwIfAborted()
+          }
         }
+        this.#llamaChecked = true
       }
       const fit = fitLocalModel(spec, hardware)
       const selectedSpec = fit.model

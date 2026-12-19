@@ -434,14 +434,16 @@ export async function saveAddedModels(
   )
 }
 
+/** Changes the llama.cpp build, the auto-update switch, or both, leaving what is not given. */
 export async function saveLlamaCpp(
-  llamaCpp: NonNullable<LocalSettings["llamaCpp"]>,
+  change: NonNullable<LocalSettings["llamaCpp"]>,
   options: SettingsFileOptions = {},
 ) {
-  const kept = defined(llamaCpp)
-  await updateSettings(options, (saved) =>
-    defined({ ...saved, llamaCpp: Object.keys(kept).length ? kept : undefined }),
-  )
+  await updateSettings(options, (saved) => {
+    const { release, autoUpdate } = { ...saved.llamaCpp, ...change }
+    const kept = defined({ release, autoUpdate: autoUpdate || undefined })
+    return defined({ ...saved, llamaCpp: Object.keys(kept).length ? kept : undefined })
+  })
 }
 
 export async function saveRemote(

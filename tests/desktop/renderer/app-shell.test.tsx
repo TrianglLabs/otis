@@ -1181,7 +1181,12 @@ describe("AppShell settings navigation", () => {
     await waitFor(() => expect(addLocalModel).toHaveBeenCalledWith(added.id))
     expect(await page.findByText(/no longer publishes that quantization/)).toBeTruthy()
 
+    // Removing asks first; keeping it leaves the model, deleting it reloads the list without it.
     fireEvent.click(page.getByRole("button", { name: "Remove Ornith-9B" }))
+    fireEvent.click(await page.findByRole("button", { name: "Keep" }))
+    expect(deleteLocalModel).not.toHaveBeenCalled()
+    fireEvent.click(page.getByRole("button", { name: "Remove Ornith-9B" }))
+    fireEvent.click(await page.findByRole("button", { name: "Delete" }))
     await waitFor(() => expect(deleteLocalModel).toHaveBeenCalledWith(added.id))
     await waitFor(() => expect(page.queryByText("Ornith-9B")).toBeNull())
   })

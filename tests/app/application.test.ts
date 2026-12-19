@@ -1848,9 +1848,14 @@ describe("Application model transactions", () => {
       expect(app.models.added).toEqual([model.quants[1]])
       // Hugging Face is not asked about a model while it downloads.
       expect(await app.localModelUpdates()).toEqual([])
+      mocks.deleteGguf.mockClear()
       finish()
       await vi.waitFor(() => expect(app.models.added).toEqual([moved]))
       expect((await loadLocalSettings()).addedModels).toEqual([moved])
+      // Then the old version's files go, but for any the new one kept.
+      await vi.waitFor(() =>
+        expect(mocks.deleteGguf).toHaveBeenCalledWith(model.quants[1], undefined, [moved]),
+      )
 
       // A repository at the pinned commit costs one request, and nothing to update.
       mocks.ggufDownloaded.mockImplementation(async () => true)
@@ -1858,7 +1863,7 @@ describe("Application model transactions", () => {
       expect(await app.localModelUpdates()).toEqual([])
       expect(mocks.hubModel).not.toHaveBeenCalled()
 
-      // A stopped update keeps the model as it was, its files untouched.
+      // A stopped update keeps the model as it was; only the new version's files go.
       const newer = { ...moved, ggufRevision: "f00d" }
       newer.ggufFiles = [{ ...file, sha256: "c".repeat(64) }]
       mocks.hubModel.mockResolvedValue({ ...model, quants: [newer] })
@@ -1866,8 +1871,10 @@ describe("Application model transactions", () => {
       await app.addLocalModel(q8)
       mocks.deleteGguf.mockClear()
       await app.cancelModelDownload(q8)
-      expect(mocks.deleteGguf).not.toHaveBeenCalled()
+      expect(mocks.deleteGguf).toHaveBeenCalledTimes(1)
+      expect(mocks.deleteGguf).toHaveBeenCalledWith(newer, undefined, [moved])
       expect(app.models.added).toEqual([moved])
+      expect(app.status().modelDownloads).toEqual({})
       mocks.ggufDownloaded.mockImplementation(async () => false)
 
       // Never downloaded, deleting it still takes it off the list.

@@ -396,12 +396,14 @@ export function desktopCall(runtime: DesktopRuntime) {
       if (typeof repo !== "string" || hubRepo(repo) !== repo) throw new Error("Invalid repository.")
       return runtime.getHuggingFaceModel(repo)
     },
+    // `hf.co/<owner>/<name>:<quant>`, naming a repository Hugging Face could hold.
     addLocalModel: (id: unknown) => {
-      const repo =
-        typeof id === "string" && id.startsWith(ADDED_MODEL_PREFIX)
-          ? id.slice(ADDED_MODEL_PREFIX.length, id.lastIndexOf(":"))
-          : ""
-      if (typeof id !== "string" || hubRepo(repo) !== repo) throw new Error("Invalid model id.")
+      if (typeof id !== "string" || !id.startsWith(ADDED_MODEL_PREFIX))
+        throw new Error("Invalid model id.")
+      const colon = id.lastIndexOf(":")
+      const repo = id.slice(ADDED_MODEL_PREFIX.length, colon)
+      if (colon < 0 || colon === id.length - 1 || hubRepo(repo) !== repo)
+        throw new Error("Invalid model id.")
       return runtime.addLocalModel(id)
     },
     cancelModelDownload: (id: unknown) => {
