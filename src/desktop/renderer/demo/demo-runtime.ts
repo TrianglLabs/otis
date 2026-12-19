@@ -958,11 +958,13 @@ function demoHubModel(repo: string): HubModelView {
   })
   const best = quants.filter((quant) => quant.fits && quant.quant !== "BF16").at(-1)
   if (best) best.recommended = true
+  // As the lists showed it; a linked repository the demo does not list is a text model.
+  const listed = DEMO_HUB_REPOS.find((entry) => entry.id === repo)
   return {
     repo,
     displayName: repo.slice(repo.indexOf("/") + 1).replace(/-GGUF$/, ""),
-    contextLength: 262_144,
-    supportsImageInput: !repo.includes("Ornith"),
+    contextLength: listed?.contextLength ?? 131_072,
+    supportsImageInput: listed?.supportsImageInput ?? false,
     templateTakesTools: true,
     quants,
   }
@@ -3627,12 +3629,23 @@ class DemoRuntime implements DesktopApi {
 
   async searchHuggingFace(filter: { query?: string; author?: string }): Promise<HubRepoView[]> {
     await new Promise((resolve) => setTimeout(resolve, 400))
-    const words = (filter.query ?? "").toLowerCase().split(/[\s/]+/)
-    return DEMO_HUB_REPOS.filter(
+    // A link searches for the repository it names, as Hugging Face's search does for real; one
+    // the demo does not list comes back as a mid-sized text model.
+    const query = (filter.query ?? "")
+      .trim()
+      .replace(/^(?:https?:\/\/)?(?:huggingface\.co|hf\.co)\//, "")
+      .replace(/[?#:].*$/, "")
+    const words = query.toLowerCase().split(/[\s/]+/)
+    const found = DEMO_HUB_REPOS.filter(
       (repo) =>
         (!filter.author || repo.id.startsWith(`${filter.author}/`)) &&
         words.every((word) => repo.id.toLowerCase().includes(word)),
     )
+    const named = /^[\w.-]+\/[\w.-]+$/.exec(query)?.[0]
+    if (found.length || !named) return found
+    const billions = Number(/(\d+(?:\.\d+)?)B/i.exec(named)?.[1] ?? 9)
+    const fit = billions > 120 ? "large" : billions > 30 ? "offload" : "fits"
+    return [demoRepo(named, billions, 131_072, 48_210, fit, false)]
   }
 
   async getHuggingFaceModel(repo: string): Promise<HubModelView> {
