@@ -181,6 +181,11 @@ export function fakeApi(
     setHostedApiKey: vi.fn(async () => ({ ok: true as const })),
     connectLocalServers: vi.fn(async () => ({ ok: true as const })),
     deleteLocalModel: vi.fn(async () => ({ ok: true as const })),
+    discoverHuggingFace: vi.fn(async () => ({
+      publishers: ["unsloth"],
+      recommended: [],
+      trending: [],
+    })),
     searchHuggingFace: vi.fn(async () => []),
     getHuggingFaceModel: vi.fn(async (repo: string) => ({
       repo,

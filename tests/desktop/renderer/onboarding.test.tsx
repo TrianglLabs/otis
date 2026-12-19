@@ -178,7 +178,7 @@ describe("OnboardingPage", () => {
     await screen.findByText(t("onboarding.chooseModel"))
 
     fireEvent.click(screen.getByRole("button", { name: t("common.settings") }))
-    fireEvent.click(await screen.findByRole("button", { name: t("settings.localServers") }))
+    await screen.findByRole("heading", { name: t("settings.localServers") })
     expect(screen.queryByText("oMLX")).toBeNull()
     expect(document.querySelector("#settings-omlx-key")).toBeNull()
     expect(document.body.textContent).not.toContain("oMLX")
@@ -631,9 +631,11 @@ describe("OnboardingPage", () => {
     })
     await renderApp(api)
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Local model servers/ }))
-
-    const panel = within(screen.getByRole("tabpanel", { name: "Inference" }))
+    const section = (await screen.findByRole("heading", { name: "Local model servers" })).closest(
+      ".settingsGroup",
+    )
+    if (!(section instanceof HTMLElement)) throw new Error("no local servers section")
+    const panel = within(section)
     expect(panel.getAllByText("Connected")).toHaveLength(2)
     expect(panel.getAllByText("Not connected")).toHaveLength(2)
     expect(panel.getByText("http://127.0.0.1:11434")).toBeTruthy()
@@ -725,11 +727,13 @@ describe("OnboardingPage", () => {
     })
     await renderApp(api)
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
-    fireEvent.click(await screen.findByRole("button", { name: /Hosted inference/ }))
-
-    // One row per provider under the hosted row, with its connection state; only the keyed one
-    // reads Connected.
-    const panel = within(screen.getByRole("tabpanel", { name: "Inference" }))
+    // One row per provider, listed open, with its connection state; only the keyed one reads
+    // Connected.
+    const section = (await screen.findByRole("heading", { name: "Hosted inference" })).closest(
+      ".settingsGroup",
+    )
+    if (!(section instanceof HTMLElement)) throw new Error("no hosted section")
+    const panel = within(section)
     expect(panel.getAllByText("Connected")).toHaveLength(1)
     expect(panel.getAllByText("Not connected")).toHaveLength(5)
     expect(panel.getByRole("button", { name: "Replace key" })).toBeTruthy()

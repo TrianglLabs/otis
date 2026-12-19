@@ -15,7 +15,12 @@ import {
   removeRetiredLocalModels,
 } from "../inference/gguf-cache.js"
 import { detectHardware, type HardwareProbe } from "../inference/hardware.js"
-import { hubModel } from "../inference/huggingface.js"
+import {
+  HUB_PUBLISHERS,
+  type HubRepo,
+  hubModel,
+  searchHubModels,
+} from "../inference/huggingface.js"
 import { validateImageAttachments } from "../inference/images.js"
 import {
   latestLlamaCppRelease,
@@ -27,10 +32,11 @@ import {
   ADDED_MODEL_PREFIX,
   catalogModelFromSpec,
   findLocalModel,
+  LOCAL_MODELS,
   type LocalModelSpec,
   localModelWeightBytes,
 } from "../inference/local-catalog.js"
-import { fitLocalModel } from "../inference/local-fit.js"
+import { estimateLocalFit, fitLocalModel, type LocalFitEstimate } from "../inference/local-fit.js"
 import type { LocalThinkingState } from "../inference/local-thinking.js"
 import { createUserMessage, imageAttachmentsFromMessages } from "../inference/messages.js"
 import {
@@ -300,6 +306,16 @@ export type HubQuant = {
   recommended: boolean
 }
 
+/** A Hugging Face repository with how it would likely run here; no fit when its size is unknown. */
+export type HubRepoView = HubRepo & { fit?: LocalFitEstimate }
+
+export type HubDiscovery = {
+  /** Publishers to browse by. */
+  publishers: string[]
+  recommended: HubRepoView[]
+  trending: HubRepoView[]
+}
+
 export type HubModelView = {
   repo: string
   displayName: string
@@ -347,6 +363,13 @@ export const SELECTION_SUPERSEDED = "The selection was superseded."
 export const NO_TOOL_MODELS = "The hosted provider returned no public models with tool support."
 const CANCELLED: SelectionResult = { ok: false, reason: SELECTION_CANCELLED }
 const SUPERSEDED: SelectionResult = { ok: false, reason: SELECTION_SUPERSEDED }
+
+/** A repository with how it would likely run here, once its size is known. */
+function sizedRepo(repo: HubRepo, hardware: HardwareProbe): HubRepoView {
+  if (repo.parameters === undefined) return repo
+  const runs = supportsLlamaCppTarget(hardware)
+  return { ...repo, fit: runs ? estimateLocalFit(repo.parameters, hardware) : "large" }
+}
 
 /** The catalog model behind a hosted picker row, without the row's own fields. */
 function hostedCatalogModel(choice: HostedPickerChoice): HostedModel {
@@ -2190,10 +2213,48 @@ Write the note in two to four sentences: what the phrase means in this answer, a
       displayName: spec.displayName,
       contextLength: spec.nativeContextLength,
       supportsImageInput: spec.supportsImageInput,
-      ...(model.templateTakesTools === undefined
-        ? {}
-        : { templateTakesTools: model.templateTakesTools }),
+      templateTakesTools: model.templateTakesTools,
       quants,
+    }
+  }
+
+  /** GGUF repositories on Hugging Face a query or publisher names, each roughly sized for here. */
+  async searchHuggingFace(filter: { query?: string; author?: string }) {
+    const [repos, hardware] = await Promise.all([searchHubModels(filter), detectHardware()])
+    return repos.map((repo) => sizedRepo(repo, hardware))
+  }
+
+  /**
+   * What to add when nothing is searched: what the GGUF publishers are converting now that would
+   * run here and takes tools, one repository a model and none the curated catalog already holds;
+   * and what is trending on Hugging Face, whose size it knows.
+   */
+  async discoverHuggingFace(): Promise<HubDiscovery> {
+    const [hardware, trending, ...published] = await Promise.all([
+      detectHardware(),
+      searchHubModels({}),
+      ...HUB_PUBLISHERS.map((author) => searchHubModels({ author, limit: 12 })),
+    ])
+    const model = (repo: string) =>
+      repo
+        .slice(repo.indexOf("/") + 1)
+        .replace(/[-_.]GGUF$/i, "")
+        .toLowerCase()
+    const seen = new Set(LOCAL_MODELS.map((spec) => model(spec.ggufRepo)))
+    const recommended = published
+      .flat()
+      .sort((left, right) => right.trending - left.trending)
+      .map((repo) => sizedRepo(repo, hardware))
+      .filter((repo) => {
+        if (repo.fit !== "fits" || !repo.templateTakesTools || seen.has(model(repo.id)))
+          return false
+        seen.add(model(repo.id))
+        return true
+      })
+    return {
+      publishers: HUB_PUBLISHERS,
+      recommended: recommended.slice(0, 3),
+      trending: trending.map((repo) => sizedRepo(repo, hardware)).filter((repo) => repo.fit),
     }
   }
 
@@ -2225,7 +2286,7 @@ Write the note in two to four sentences: what the phrase means in this answer, a
     return {
       build: llamaRuntimeReleaseTag(hardware, this.models.llama.release),
       tested: llamaRuntimeReleaseTag(hardware),
-      ...(latest ? { latest: latest.tag } : {}),
+      latest: latest?.tag,
       autoUpdate: this.settings.llamaCpp?.autoUpdate === true,
     }
   }

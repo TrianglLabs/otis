@@ -182,23 +182,78 @@ describe("Hugging Face repositories", () => {
     expect(hubRepo("ornith 9b")).toBeUndefined()
   })
 
-  it("searches GGUF repositories by downloads", async () => {
+  it("searches GGUF repositories by downloads, with what Hugging Face reads from their files", async () => {
     const urls: string[] = []
     const fake = (async (input: string | URL | Request) => {
       urls.push(String(input))
-      return Response.json([{ id: "unsloth/Ornith-9B-GGUF", downloads: 9, likes: 2, tags: [] }])
+      return Response.json([
+        {
+          id: "unsloth/Ornith-9B-GGUF",
+          downloads: 9,
+          likes: 2,
+          trendingScore: 4,
+          pipeline_tag: "image-text-to-text",
+          // The count includes a projector; the name's size wins.
+          gguf: { total: 9.6e9, context_length: 262_144, chat_template: "{% if tools %}" },
+        },
+        {
+          id: "someone/Ornith-Mini-GGUF",
+          downloads: 1,
+          likes: 0,
+          gguf: { total: 2.1e9, chat_template: "{{ messages }}" },
+        },
+        // A repository of adapters reports no model's worth of parameters, and no template.
+        { id: "someone/Ornith-LoRA", downloads: 1, likes: 0, gguf: { total: 4e6 } },
+      ])
     }) as typeof fetch
     await expect(
-      searchHubModels("https://hf.co/unsloth/Ornith-9B-GGUF", { fetch: fake }),
-    ).resolves.toEqual([{ id: "unsloth/Ornith-9B-GGUF", downloads: 9, likes: 2 }])
+      searchHubModels({ query: "https://hf.co/unsloth/Ornith-9B-GGUF" }, { fetch: fake }),
+    ).resolves.toEqual([
+      {
+        id: "unsloth/Ornith-9B-GGUF",
+        downloads: 9,
+        likes: 2,
+        trending: 4,
+        parameters: 9e9,
+        contextLength: 262_144,
+        supportsImageInput: true,
+        templateTakesTools: true,
+      },
+      {
+        id: "someone/Ornith-Mini-GGUF",
+        downloads: 1,
+        likes: 0,
+        trending: 0,
+        parameters: 2.1e9,
+        supportsImageInput: false,
+        templateTakesTools: false,
+      },
+      { id: "someone/Ornith-LoRA", downloads: 1, likes: 0, trending: 0, supportsImageInput: false },
+    ])
     const query = new URL(urls[0]).searchParams
-    expect(Object.fromEntries(query)).toEqual({
+    expect(Object.fromEntries(query)).toMatchObject({
       search: "unsloth/Ornith-9B-GGUF",
       filter: "gguf",
       sort: "downloads",
       direction: "-1",
       limit: "30",
     })
+    expect(query.getAll("expand[]")).toEqual([
+      "downloads",
+      "likes",
+      "trendingScore",
+      "pipeline_tag",
+      "gguf",
+    ])
+
+    // A publisher without a query lists what it is converting now, trending first.
+    await searchHubModels({ author: "unsloth", limit: 12 }, { fetch: fake })
+    expect(Object.fromEntries(new URL(urls[1]).searchParams)).toMatchObject({
+      author: "unsloth",
+      sort: "trendingScore",
+      limit: "12",
+    })
+    expect(new URL(urls[1]).searchParams.has("search")).toBe(false)
   })
 
   it("pins each quantization to the commit, with its parts, checksums, and projector", async () => {
@@ -298,7 +353,10 @@ describe("Hugging Face repositories", () => {
       hubModel("owner/gated", { fetch: answer(() => new Response("", { status: 401 })), env: {} }),
     ).rejects.toThrow("A gated or private one needs HF_TOKEN")
     await expect(
-      searchHubModels("ornith", { fetch: answer(() => new Response("", { status: 503 })) }),
+      searchHubModels(
+        { query: "ornith" },
+        { fetch: answer(() => new Response("", { status: 503 })) },
+      ),
     ).rejects.toThrow("Hugging Face could not answer (HTTP 503).")
 
     const whole = (async (input: string | URL | Request) => {

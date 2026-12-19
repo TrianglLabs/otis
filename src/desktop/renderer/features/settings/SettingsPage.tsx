@@ -4,33 +4,36 @@ import {
   ChartNoAxesColumnDecreasing,
   ChartScatter,
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cloud,
+  Compass,
   Copy,
   Cpu,
   Eye,
   EyeOff,
   FileText,
   Globe,
-  HardDrive,
   Import,
   Info,
   KeyRound,
   Laptop,
+  Library as LibraryIcon,
   NotebookPen,
   Palette,
   Puzzle,
   RulerDimensionLine,
   Search,
   SlidersHorizontal,
+  Text as TextIcon,
+  Trash2,
   X,
 } from "lucide-react"
 import {
   type CSSProperties,
   Fragment,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
   useEffect,
   useRef,
   useState,
@@ -52,7 +55,6 @@ import {
   HOSTED_PROVIDERS,
   type HostedModel,
   type HostedProvider,
-  isHostedProvider,
   isServerProvider,
   type LocalServerTab,
   localServerNames,
@@ -70,8 +72,10 @@ import type {
   CatalogProvider,
   DesktopApi,
   DesktopSnapshot,
+  HubDiscovery,
   HubModelView,
-  HubRepo,
+  HubQuant,
+  HubRepoView,
   ModelCatalogs,
   OtherAgentId,
   OtherAgentImport,
@@ -95,6 +99,7 @@ import { TextField } from "../../components/TextField.js"
 import {
   formatContextWindow,
   formatMemory,
+  formatParameters,
   formatTokenCount,
   formatUsd,
   usageBreakdown,
@@ -294,10 +299,8 @@ export function SettingsPage({
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab)
   // An unlock banner clicked while settings is already open still lands on its tab.
   const [openForm, setOpenForm] = useState<HostedProvider | LocalServerTab>()
-  const [hostedOpen, setHostedOpen] = useState(false)
-  const [localOpen, setLocalOpen] = useState(false)
   const [extension, setExtension] = useState<"skills" | "memory" | "agents">("skills")
-  const [modelsTab, setModelsTab] = useState<"local" | "compare">("local")
+  const [modelsTab, setModelsTab] = useState<"library" | "discover" | "compare">("library")
   const tabRefs = useRef(new Map<SettingsTab, HTMLButtonElement>())
   const [feedback, setFeedback] = useState<{ opened: boolean; address: string }>()
 
@@ -308,8 +311,6 @@ export function SettingsPage({
     setActiveTab(open ? initialTab : "providers")
     if (open) return
     setOpenForm(undefined)
-    setHostedOpen(false)
-    setLocalOpen(false)
   }, [open, initialTab])
 
   useEffect(() => {
@@ -407,7 +408,8 @@ export function SettingsPage({
               ) : activeTab === "models" ? (
                 <TabStrip
                   tabs={[
-                    ["local", t("common.local"), HardDrive],
+                    ["library", t("settings.library"), LibraryIcon],
+                    ["discover", t("settings.discover"), Compass],
                     ["compare", t("settings.compare"), ChartScatter],
                   ]}
                   selected={modelsTab}
@@ -418,84 +420,53 @@ export function SettingsPage({
             {activeTab === "providers" ? (
               <>
                 <div className="settingsGroup">
-                  <h2 className="settings-section">{t("settings.providers")}</h2>
+                  <h2 className="settings-section">{t("settings.hostedInference")}</h2>
                   <div className="settingsSurface">
-                    <section className="settingsProvider">
-                      <button
-                        type="button"
-                        className="settingsRow settingsRow-expand"
-                        aria-expanded={hostedOpen}
-                        onClick={() => {
-                          // Collapsing the group takes its open key editor with it.
-                          if (hostedOpen && isHostedProvider(openForm)) setOpenForm(undefined)
-                          setHostedOpen(!hostedOpen)
-                        }}
-                      >
-                        <span className="settingsRow-label">{t("settings.hostedInference")}</span>
-                        <Icon icon={hostedOpen ? ChevronDown : ChevronRight} size={12} />
-                      </button>
-                      {hostedOpen ? (
-                        <div className="settingsProvider-list">
-                          {HOSTED_PROVIDERS.map((provider) => (
-                            <HostedProviderRow
-                              key={provider}
-                              provider={provider}
-                              configured={state.hostedConfigured[provider]}
-                              teamId={state.primeTeamId}
-                              open={openForm === provider}
-                              onToggle={() => toggleForm(provider)}
-                            />
-                          ))}
-                        </div>
-                      ) : null}
-                    </section>
-
-                    <section className="settingsProvider">
-                      <button
-                        type="button"
-                        className="settingsRow settingsRow-expand"
-                        aria-expanded={localOpen}
-                        onClick={() => {
-                          if (localOpen && openForm && !isHostedProvider(openForm))
-                            setOpenForm(undefined)
-                          setLocalOpen(!localOpen)
-                        }}
-                      >
-                        <span className="settingsRow-label">{t("settings.localServers")}</span>
-                        <Icon icon={localOpen ? ChevronDown : ChevronRight} size={12} />
-                      </button>
-                      {localOpen ? (
-                        <div className="settingsProvider-list">
-                          {localServerTabs(state.runtimePlatform).map(([server, name]) => (
-                            <LocalServerRow
-                              key={server}
-                              server={server}
-                              name={name}
-                              pairEndpoints={state.pairEndpoints}
-                              servers={state.servers}
-                              open={openForm === server}
-                              onToggle={() => toggleForm(server)}
-                            />
-                          ))}
-                          <p className="settingsForm-note settingsProvider-note">
-                            {t("settings.localServersNote", { servers })}
-                          </p>
-                        </div>
-                      ) : null}
-                    </section>
+                    {HOSTED_PROVIDERS.map((provider) => (
+                      <HostedProviderRow
+                        key={provider}
+                        provider={provider}
+                        configured={state.hostedConfigured[provider]}
+                        teamId={state.primeTeamId}
+                        open={openForm === provider}
+                        onToggle={() => toggleForm(provider)}
+                      />
+                    ))}
                   </div>
                 </div>
 
-                <ModelVisibilitySettings
-                  configured={state.hostedConfigured}
-                  hiddenModels={state.hiddenModels}
-                />
+                <div className="settingsGroup">
+                  <h2 className="settings-section">{t("settings.localServers")}</h2>
+                  <div className="settingsSurface">
+                    {localServerTabs(state.runtimePlatform).map(([server, name]) => (
+                      <LocalServerRow
+                        key={server}
+                        server={server}
+                        name={name}
+                        pairEndpoints={state.pairEndpoints}
+                        servers={state.servers}
+                        open={openForm === server}
+                        onToggle={() => toggleForm(server)}
+                      />
+                    ))}
+                  </div>
+                  <p className="settingsForm-note settingsGroup-note">
+                    {t("settings.localServersNote", { servers })}
+                  </p>
+                </div>
+
+                <LlamaCppSettings />
               </>
             ) : null}
 
             {activeTab === "models" ? (
-              modelsTab === "local" ? (
-                <LocalModelSettings />
+              modelsTab === "library" ? (
+                <ModelVisibilitySettings
+                  configured={state.hostedConfigured}
+                  hiddenModels={state.hiddenModels}
+                />
+              ) : modelsTab === "discover" ? (
+                <ModelDiscovery />
               ) : (
                 <ModelComparison openrouter={state.hostedConfigured.openrouter} />
               )
@@ -1142,6 +1113,9 @@ function ModelVisibilitySettings({
   const [query, setQuery] = useState("")
   // The model whose card stands in for the list.
   const [detailId, setDetailId] = useState<string>()
+  const [removing, setRemoving] = useState<string>()
+  const [removeError, setRemoveError] = useState<string>()
+  const [revision, setRevision] = useState(0)
   const providers: CatalogProvider[] = [
     ...HOSTED_PROVIDERS.filter((provider) => configured[provider]),
     "local",
@@ -1191,25 +1165,39 @@ function ModelVisibilitySettings({
     return () => {
       cancelled = true
     }
-  }, [api, keyed, configured.openrouter])
-  // Nothing to hide: no key, and no local model this machine can run.
-  if (providers.length === 1 && catalogs?.local.length === 0) return null
+  }, [api, keyed, configured.openrouter, revision])
   const hidden = (id: string) => hiddenModels.includes(modelKey(provider, id))
   const allShown = matches.every((model) => !hidden(model.id))
+  // An added model goes with its files; the list then reloads without it.
+  const remove = async (id: string) => {
+    setRemoving(id)
+    const result = await api.deleteLocalModel(id)
+    setRemoving(undefined)
+    if (!result.ok) return setRemoveError(result.reason)
+    setRemoveError(undefined)
+    setRevision((count) => count + 1)
+  }
   return (
     <div className="settingsGroup">
-      <h2 className="settings-section">{t("settings.models")}</h2>
-      <TabStrip
-        tabs={providers.map((entry) => [entry, label(entry)])}
-        selected={provider}
-        onSelect={(next) => {
-          setChosen(next)
-          setQuery("")
-          setDetailId(undefined)
-          pager.onPage(0)
-        }}
-      />
       <div className="settingsSurface settingsModels">
+        <div className="settingsModels-providers" role="tablist">
+          {providers.map((entry) => (
+            <button
+              key={entry}
+              type="button"
+              role="tab"
+              aria-selected={entry === provider}
+              onClick={() => {
+                setChosen(entry)
+                setQuery("")
+                setDetailId(undefined)
+                pager.onPage(0)
+              }}
+            >
+              {label(entry)}
+            </button>
+          ))}
+        </div>
         <section role="tabpanel" aria-label={label(provider)}>
           {detail ? (
             <ModelCardDialog
@@ -1266,7 +1254,12 @@ function ModelVisibilitySettings({
                 ) : null}
                 <div className="settingsRow">
                   <span className="settingsRow-label">
-                    {model.displayName}
+                    <span>
+                      {model.displayName}
+                      {"added" in model && model.added ? (
+                        <span className="settingsSkill-tag">{t("settings.huggingFace")}</span>
+                      ) : null}
+                    </span>
                     <span className="settingsRow-meta settingsRow-detail">
                       <ModelDetail
                         item={model}
@@ -1283,6 +1276,16 @@ function ModelVisibilitySettings({
                       onClick={() => setDetailId(model.id)}
                     />
                   ) : null}
+                  {"added" in model && model.added ? (
+                    <IconButton
+                      icon={Trash2}
+                      label={t("settings.hubRemove", { name: model.displayName })}
+                      size={22}
+                      className="settingsModels-info"
+                      disabled={removing !== undefined}
+                      onClick={() => void remove(model.id)}
+                    />
+                  ) : null}
                   <Toggle
                     label={t("settings.showModel", { name: model.displayName })}
                     checked={!hidden(model.id)}
@@ -1296,6 +1299,9 @@ function ModelVisibilitySettings({
               {t(models.length ? "models.noMatches" : "settings.noHostedModels")}
             </div>
           )}
+          {removeError ? (
+            <div className="settingsRow settings-message settings-error">{removeError}</div>
+          ) : null}
         </section>
       </div>
       <p className="settingsForm-note settingsGroup-note">{t("settings.hostedModelsNote")}</p>
@@ -1303,42 +1309,195 @@ function ModelVisibilitySettings({
   )
 }
 
-const listAddedModels = (api: DesktopApi) =>
-  api.listModelCatalogs().then((catalogs) => catalogs.local.filter((model) => model.added))
 const getLlamaCpp = (api: DesktopApi) => api.getLlamaCpp()
 
-/**
- * Local models beyond the curated list: GGUF quantizations found on Hugging Face, each sized
- * against this computer before it can be added, the ones added, and the llama.cpp build they run
- * on. Added models download from the model picker, like the curated ones.
- */
-function LocalModelSettings() {
+/** The llama.cpp build local models run on: the tested one, or a newer one the user moved to. */
+function LlamaCppSettings() {
   const { api } = useDesktop()
+  const { t } = useI18n()
+  const llama = useSettingsList(getLlamaCpp)
+  const [busy, setBusy] = useState<"latest" | "tested">()
+  const status = llama.value
+  const newer =
+    status?.latest && Number(status.latest.slice(1)) > Number(status.build.slice(1))
+      ? status.latest
+      : undefined
+  const setBuild = async (build: "latest" | "tested") => {
+    setBusy(build)
+    await llama.change(() => api.setLlamaCppBuild(build))
+    setBusy(undefined)
+  }
+  return (
+    <div className="settingsGroup">
+      <h2 className="settings-section">llama.cpp</h2>
+      <div className="settingsSurface">
+        <div className="settingsRow">
+          {/* The build tag stays out of sight, on hover, for whoever reports an issue upstream. */}
+          <span className="settingsRow-label" title={status?.build}>
+            {!status ? (
+              t("updates.checking")
+            ) : (
+              <>
+                {t(newer ? "settings.llamaAvailable" : "settings.llamaCurrent")}
+                <span className="settingsRow-meta">
+                  {t(
+                    status.build === status.tested ? "settings.llamaTested" : "settings.llamaNewer",
+                  )}
+                </span>
+              </>
+            )}
+          </span>
+          <span className="settingsSkills-actions">
+            {status && status.build !== status.tested ? (
+              <Button
+                size="sm"
+                busy={busy === "tested"}
+                disabled={llama.pending}
+                onClick={() => void setBuild("tested")}
+              >
+                {t("settings.llamaUseTested")}
+              </Button>
+            ) : null}
+            {newer ? (
+              <Button
+                variant="primary"
+                size="sm"
+                busy={busy === "latest"}
+                disabled={llama.pending}
+                onClick={() => void setBuild("latest")}
+              >
+                {t("settings.llamaUpdate")}
+              </Button>
+            ) : null}
+          </span>
+        </div>
+        <div className="settingsRow">
+          <span className="settingsRow-label">
+            {t("settings.llamaAutoUpdate")}
+            <span className="settingsRow-meta">{t("settings.llamaAutoUpdateDetail")}</span>
+          </span>
+          <Toggle
+            label={t("settings.llamaAutoUpdate")}
+            checked={status?.autoUpdate ?? false}
+            disabled={!status || llama.pending}
+            onChange={(enabled) =>
+              void llama.change(() =>
+                api.setLlamaCppAutoUpdate(enabled).then(() => ({ ok: true as const })),
+              )
+            }
+          />
+        </div>
+        {llama.error ? (
+          <div className="settingsRow settings-message settings-error">{llama.error}</div>
+        ) : null}
+      </div>
+      <p className="settingsForm-note settingsGroup-note">{t("settings.llamaNote")}</p>
+    </div>
+  )
+}
+
+const TRENDING_PAGE = 10
+
+/** A repository's model, without its publisher or the GGUF suffix. */
+const hubName = (id: string) => id.slice(id.indexOf("/") + 1).replace(/[-_.]GGUF$/i, "")
+const hubOwner = (id: string) => id.slice(0, id.indexOf("/"))
+
+/**
+ * A repository's size, window, and modality, as the model picker details a model; a row also
+ * names its publisher and downloads, which a tile shows apart or not at all, and says so when
+ * the model would not run here entirely in memory. A fit goes unsaid.
+ */
+function HubFacts({ repo, row }: { repo: HubRepoView; row?: boolean }) {
   const { locale, t } = useI18n()
+  const parts: [string, ReactNode][] = row ? [["owner", hubOwner(repo.id)]] : []
+  if (repo.parameters) parts.push(["size", formatParameters(repo.parameters)])
+  if (repo.contextLength) parts.push(["context", formatContextWindow(repo.contextLength)])
+  parts.push([
+    "modality",
+    <span
+      className={`modelPicker-modality modelPicker-modality-${repo.supportsImageInput ? "vision" : "text"}`}
+    >
+      <Icon icon={repo.supportsImageInput ? Eye : TextIcon} size={11} />
+      {t(repo.supportsImageInput ? "models.vision" : "models.text")}
+    </span>,
+  ])
+  if (row) {
+    const count = new Intl.NumberFormat(locale, { notation: "compact" }).format(repo.downloads)
+    parts.push(["downloads", t("settings.hubDownloads", { downloads: count })])
+  }
+  if (repo.fit === "offload") parts.push(["fit", t("models.partlyOnCpu")])
+  if (repo.fit === "large") parts.push(["fit", t("settings.hubLarge")])
+  return parts.map(([key, part], index) => (
+    <Fragment key={key}>
+      {index > 0 ? <span aria-hidden>·</span> : null}
+      {part}
+    </Fragment>
+  ))
+}
+
+function HubRepoRow({ repo, onOpen }: { repo: HubRepoView; onOpen: () => void }) {
+  const name = hubName(repo.id)
+  const large = repo.fit === "large" ? " settingsHub-repo-large" : ""
+  return (
+    <button
+      type="button"
+      className={`settingsRow settingsRow-expand settingsHub-repo${large}`}
+      onClick={onOpen}
+    >
+      <VendorMark vendor={modelVendor({ displayName: name })} label={name} />
+      <span className="settingsRow-label">
+        {name}
+        <span className="settingsRow-meta settingsRow-detail">
+          <HubFacts repo={repo} row />
+        </span>
+      </span>
+      <Icon icon={ChevronRight} size={12} />
+    </button>
+  )
+}
+
+/**
+ * GGUF models on Hugging Face. With nothing searched: what would run here and use tools, and what
+ * is trending, each roughly sized; else a search's or a publisher's repositories. A repository
+ * opens to its quantizations, each sized exactly for this computer before it can be added. Added
+ * models download from the model picker, like the curated ones.
+ */
+function ModelDiscovery() {
+  const { api } = useDesktop()
+  const { t } = useI18n()
   const [query, setQuery] = useState("")
-  const [repos, setRepos] = useState<HubRepo[]>()
+  const [author, setAuthor] = useState<string>()
+  const [discovery, setDiscovery] = useState<HubDiscovery>()
+  const [repos, setRepos] = useState<HubRepoView[]>()
   const [repo, setRepo] = useState<string>()
   const [model, setModel] = useState<HubModelView>()
   const [hubError, setHubError] = useState<string>()
-  const [busy, setBusy] = useState<string>()
-  const added = useSettingsList(listAddedModels)
-  const llama = useSettingsList(getLlamaCpp)
-  const count = new Intl.NumberFormat(locale, { notation: "compact" })
-  // Which button's work is under way, so it alone spins.
-  const run = async (key: string, operation: () => Promise<boolean>) => {
-    setBusy(key)
-    const ok = await operation()
-    setBusy(undefined)
-    return ok
-  }
+  const [adding, setAdding] = useState<string>()
+  const [addError, setAddError] = useState<string>()
+  const { shown: trending, pager } = usePage(discovery?.trending ?? [], TRENDING_PAGE)
+  const text = query.trim()
+  useEffect(() => {
+    let cancelled = false
+    void api.discoverHuggingFace().then(
+      (found) => {
+        if (!cancelled) setDiscovery(found)
+      },
+      (error: Error) => {
+        if (!cancelled) setHubError(error.message)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [api])
   useEffect(() => {
     setRepos(undefined)
-    const text = query.trim()
-    if (!text) return
+    if (!text && !author) return
+    setHubError(undefined)
     let cancelled = false
     // Typing settles before Hugging Face is asked.
     const timer = setTimeout(() => {
-      void api.searchHuggingFace(text).then(
+      void api.searchHuggingFace({ query: text || undefined, author }).then(
         (found) => {
           if (!cancelled) setRepos(found)
         },
@@ -1351,9 +1510,10 @@ function LocalModelSettings() {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [api, query])
+  }, [api, text, author])
   useEffect(() => {
     setModel(undefined)
+    setAddError(undefined)
     if (!repo) return
     let cancelled = false
     void api.getHuggingFaceModel(repo).then(
@@ -1368,243 +1528,192 @@ function LocalModelSettings() {
       cancelled = true
     }
   }, [api, repo])
-  const status = llama.value
-  const newer =
-    status?.latest && Number(status.latest.slice(1)) > Number(status.build.slice(1))
-      ? status.latest
-      : undefined
-  return (
-    <>
-      <div className="settingsGroup">
-        <h2 className="settings-section">{t("settings.huggingFace")}</h2>
-        <div className="settingsSurface settingsHub">
-          {repo ? (
-            <>
-              <div className="settingsRow settingsHub-head">
-                <IconButton
-                  icon={ChevronLeft}
-                  label={t("settings.hubBack")}
-                  size={22}
-                  onClick={() => {
-                    setRepo(undefined)
-                    setHubError(undefined)
-                  }}
-                />
-                <span className="settingsRow-label">
-                  {model?.displayName ?? repo}
-                  <span className="settingsRow-meta">
-                    {[
-                      repo,
-                      model &&
-                        t("settings.hubContext", {
-                          context: formatContextWindow(model.contextLength),
-                        }),
-                      model?.supportsImageInput && t("models.vision"),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </span>
-              </div>
-              {hubError ? (
-                <div className="settingsRow settings-message settings-error">{hubError}</div>
-              ) : !model ? (
-                <CubeLoader label={t("settings.hubReading")} />
-              ) : (
-                model.quants.map((quant) => (
-                  <div className="settingsRow" key={quant.id}>
-                    <span className="settingsRow-label">
-                      <span>
-                        {quant.quant}
-                        {quant.recommended ? (
-                          <span className="settingsSkill-tag settingsHub-best">
-                            {t("settings.hubRecommended")}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span
-                        className={`settingsRow-meta${quant.fits ? "" : " settingsHub-misfit"}`}
-                      >
-                        {t("settings.hubDownload", { size: formatMemory(quant.sizeBytes) })} ·{" "}
-                        {!quant.fits
-                          ? t("settings.hubNeeds", { memory: formatMemory(quant.memoryBytes) })
-                          : t(quant.cpuOffload ? "settings.hubFitsOffload" : "settings.hubFits", {
-                              context: formatContextWindow(quant.contextLength),
-                              memory: formatMemory(quant.memoryBytes),
-                            })}
-                      </span>
-                    </span>
-                    <Button
-                      size="sm"
-                      variant={quant.recommended && !quant.added ? "primary" : undefined}
-                      busy={busy === quant.id}
-                      disabled={!quant.fits || quant.added || added.pending}
-                      onClick={async () => {
-                        const add = () => added.change(() => api.addLocalModel(quant.id))
-                        if (!(await run(quant.id, add))) return
-                        setModel({
-                          ...model,
-                          quants: model.quants.map((each) =>
-                            each.id === quant.id ? { ...each, added: true } : each,
-                          ),
-                        })
-                      }}
-                    >
-                      {t(quant.added ? "settings.hubAdded" : "settings.hubAdd")}
-                    </Button>
-                  </div>
-                ))
-              )}
-              {model?.templateTakesTools === false ? (
-                <div className="settingsRow settings-message settings-error">
-                  {t("settings.hubNoTools")}
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <div className="settingsModels-tools">
-                <TextField
-                  icon={Search}
-                  aria-label={t("settings.hubSearch")}
-                  placeholder={t("settings.hubSearch")}
-                  value={query}
-                  onChange={(event) => {
-                    setQuery(event.target.value)
-                    setHubError(undefined)
-                  }}
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-              </div>
-              {!query.trim() ? null : hubError ? (
-                <div className="settingsRow settings-message settings-error">{hubError}</div>
-              ) : !repos ? (
-                <CubeLoader label={t("settings.hubSearching")} />
-              ) : repos.length ? (
-                repos.map((found) => (
-                  <button
-                    type="button"
-                    key={found.id}
-                    className="settingsRow settingsRow-expand"
-                    onClick={() => setRepo(found.id)}
-                  >
-                    <span className="settingsRow-label">
-                      {found.id}
-                      <span className="settingsRow-meta">
-                        {t("settings.hubPopularity", {
-                          downloads: count.format(found.downloads),
-                          likes: count.format(found.likes),
-                        })}
-                      </span>
-                    </span>
-                    <Icon icon={ChevronRight} size={12} />
-                  </button>
-                ))
-              ) : (
-                <div className="settingsRow settings-message">{t("settings.hubNoResults")}</div>
-              )}
-            </>
-          )}
-        </div>
-        <p className="settingsForm-note settingsGroup-note">{t("settings.hubNote")}</p>
-      </div>
+  const add = async (quant: HubQuant) => {
+    setAdding(quant.id)
+    setAddError(undefined)
+    const result = await api.addLocalModel(quant.id)
+    setAdding(undefined)
+    if (!result.ok) return setAddError(result.reason)
+    setModel(
+      (shown) =>
+        shown && {
+          ...shown,
+          quants: shown.quants.map((each) =>
+            each.id === quant.id ? { ...each, added: true } : each,
+          ),
+        },
+    )
+  }
+  const error = (message: string) => (
+    <div className="settingsRow settings-message settings-error">{message}</div>
+  )
+  const note = <p className="settingsForm-note settingsGroup-note">{t("settings.hubNote")}</p>
 
-      {added.value?.length ? (
-        <div className="settingsGroup">
-          <h2 className="settings-section">{t("settings.addedModels")}</h2>
-          <div className="settingsSurface">
-            {added.value.map((item) => (
-              <div className="settingsRow" key={item.id}>
-                <span className="settingsRow-label">
-                  {item.displayName}
-                  <span className="settingsRow-meta settingsRow-detail">
-                    <ModelDetail item={item} />
-                  </span>
-                </span>
-                <Button
-                  size="sm"
-                  busy={busy === item.id}
-                  disabled={added.pending}
-                  onClick={() =>
-                    void run(item.id, () => added.change(() => api.deleteLocalModel(item.id)))
-                  }
-                >
-                  {t("settings.skillRemove")}
-                </Button>
-              </div>
-            ))}
-            {added.error ? (
-              <div className="settingsRow settings-message settings-error">{added.error}</div>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-
+  if (repo)
+    return (
       <div className="settingsGroup">
-        <h2 className="settings-section">llama.cpp</h2>
         <div className="settingsSurface">
-          <div className="settingsRow">
+          <div className="settingsRow settingsHub-head">
+            <IconButton
+              icon={ChevronLeft}
+              label={t("settings.hubBack")}
+              size={22}
+              onClick={() => {
+                setRepo(undefined)
+                setHubError(undefined)
+              }}
+            />
             <span className="settingsRow-label">
-              {t("settings.llamaBuild")}
+              {model?.displayName ?? hubName(repo)}
               <span className="settingsRow-meta">
-                {!status
-                  ? t("updates.checking")
-                  : status.build === status.tested
-                    ? t("settings.llamaTested", { build: status.build })
-                    : t("settings.llamaNewer", { build: status.build, tested: status.tested })}
+                {[
+                  repo,
+                  model &&
+                    t("settings.hubContext", {
+                      context: formatContextWindow(model.contextLength),
+                    }),
+                  model?.supportsImageInput && t("models.vision"),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             </span>
-            <span className="settingsSkills-actions">
-              {status && status.build !== status.tested ? (
+          </div>
+          {hubError ? (
+            error(hubError)
+          ) : !model ? (
+            <CubeLoader label={t("settings.hubReading")} />
+          ) : (
+            model.quants.map((quant) => (
+              <div className="settingsRow" key={quant.id}>
+                <span className="settingsRow-label">
+                  <span>
+                    {quant.quant}
+                    {quant.recommended ? (
+                      <span className="settingsSkill-tag settingsHub-best">
+                        {t("settings.hubRecommended")}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className={`settingsRow-meta${quant.fits ? "" : " settingsHub-misfit"}`}>
+                    {t("settings.hubDownload", { size: formatMemory(quant.sizeBytes) })} ·{" "}
+                    {!quant.fits
+                      ? t("settings.hubNeeds", { memory: formatMemory(quant.memoryBytes) })
+                      : t(quant.cpuOffload ? "settings.hubFitsOffload" : "settings.hubFits", {
+                          context: formatContextWindow(quant.contextLength),
+                          memory: formatMemory(quant.memoryBytes),
+                        })}
+                  </span>
+                </span>
                 <Button
                   size="sm"
-                  busy={busy === "tested"}
-                  disabled={llama.pending}
-                  onClick={() =>
-                    void run("tested", () => llama.change(() => api.setLlamaCppBuild("tested")))
-                  }
+                  variant={quant.recommended && !quant.added ? "primary" : undefined}
+                  busy={adding === quant.id}
+                  disabled={!quant.fits || quant.added || adding !== undefined}
+                  onClick={() => void add(quant)}
                 >
-                  {t("settings.llamaUseTested")}
+                  {t(quant.added ? "settings.hubAdded" : "settings.hubAdd")}
                 </Button>
-              ) : null}
-              {newer ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  busy={busy === "latest"}
-                  disabled={llama.pending}
-                  onClick={() =>
-                    void run("latest", () => llama.change(() => api.setLlamaCppBuild("latest")))
-                  }
-                >
-                  {t("settings.llamaUpdate", { build: newer })}
-                </Button>
-              ) : null}
-            </span>
-          </div>
-          <div className="settingsRow">
-            <span className="settingsRow-label">
-              {t("settings.llamaAutoUpdate")}
-              <span className="settingsRow-meta">{t("settings.llamaAutoUpdateDetail")}</span>
-            </span>
-            <Toggle
-              label={t("settings.llamaAutoUpdate")}
-              checked={status?.autoUpdate ?? false}
-              disabled={!status || llama.pending}
-              onChange={(enabled) =>
-                void llama.change(() =>
-                  api.setLlamaCppAutoUpdate(enabled).then(() => ({ ok: true as const })),
-                )
-              }
-            />
-          </div>
-          {llama.error ? (
-            <div className="settingsRow settings-message settings-error">{llama.error}</div>
-          ) : null}
+              </div>
+            ))
+          )}
+          {model?.templateTakesTools === false ? error(t("settings.hubNoTools")) : null}
+          {addError ? error(addError) : null}
         </div>
-        <p className="settingsForm-note settingsGroup-note">{t("settings.llamaNote")}</p>
+        {note}
       </div>
+    )
+
+  return (
+    <>
+      <div className="settingsHub-search">
+        <TextField
+          icon={Search}
+          aria-label={t("settings.hubSearch")}
+          placeholder={t("settings.hubSearch")}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          spellCheck={false}
+          autoComplete="off"
+        />
+        {discovery ? (
+          <fieldset className="settingsHub-publishers" aria-label={t("settings.hubPublishers")}>
+            {discovery.publishers.map((name) => (
+              <button
+                type="button"
+                key={name}
+                className="settingsHub-publisher"
+                aria-pressed={author === name}
+                onClick={() => setAuthor(author === name ? undefined : name)}
+              >
+                {name}
+              </button>
+            ))}
+          </fieldset>
+        ) : null}
+      </div>
+      {hubError ? (
+        <div className="settingsGroup">
+          <div className="settingsSurface">{error(hubError)}</div>
+        </div>
+      ) : text || author ? (
+        <div className="settingsGroup">
+          <div className="settingsSurface">
+            {!repos ? (
+              <CubeLoader label={t("settings.hubSearching")} />
+            ) : repos.length ? (
+              repos.map((found) => (
+                <HubRepoRow key={found.id} repo={found} onOpen={() => setRepo(found.id)} />
+              ))
+            ) : (
+              <div className="settingsRow settings-message">{t("settings.hubNoResults")}</div>
+            )}
+          </div>
+          {note}
+        </div>
+      ) : !discovery ? (
+        <CubeLoader label={t("settings.hubDiscovering")} />
+      ) : (
+        <>
+          {discovery.recommended.length ? (
+            <div className="settingsGroup">
+              <h2 className="settings-section">{t("settings.hubForThisComputer")}</h2>
+              <div className="settingsHub-grid">
+                {discovery.recommended.map((found) => {
+                  const name = hubName(found.id)
+                  return (
+                    <button
+                      type="button"
+                      key={found.id}
+                      className="settingsHub-tile"
+                      onClick={() => setRepo(found.id)}
+                    >
+                      <VendorMark vendor={modelVendor({ displayName: name })} label={name} />
+                      <span className="settingsHub-tileName">{name}</span>
+                      <span className="settingsRow-meta">{hubOwner(found.id)}</span>
+                      <span className="settingsRow-meta settingsRow-detail">
+                        <HubFacts repo={found} />
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
+          <div className="settingsGroup">
+            <div className="settingsHub-heading">
+              <h2 className="settings-section">{t("settings.hubTrending")}</h2>
+              <Pager {...pager} />
+            </div>
+            <div className="settingsSurface">
+              {trending.map((found) => (
+                <HubRepoRow key={found.id} repo={found} onOpen={() => setRepo(found.id)} />
+              ))}
+            </div>
+            {note}
+          </div>
+        </>
+      )}
     </>
   )
 }

@@ -2,7 +2,7 @@ import type { LocalServerInputs } from "../../app/local-servers.js"
 import { isArtifactReference } from "../../artifacts/types.js"
 import { isOtherAgentId } from "../../core/context.js"
 import { isRecord } from "../../inference/errors.js"
-import { hubRepo, searchHubModels } from "../../inference/huggingface.js"
+import { hubRepo } from "../../inference/huggingface.js"
 import { ADDED_MODEL_PREFIX } from "../../inference/local-catalog.js"
 import { isHostedProvider, isServerProvider } from "../../inference/types.js"
 import {
@@ -384,9 +384,13 @@ export function desktopCall(runtime: DesktopRuntime) {
       if (typeof id !== "string") throw new Error("Invalid model id.")
       return runtime.deleteLocalModel(id)
     },
-    searchHuggingFace: (query: unknown) => {
-      if (typeof query !== "string" || !query.trim()) throw new Error("Invalid search.")
-      return searchHubModels(query)
+    discoverHuggingFace: () => runtime.discoverHuggingFace(),
+    searchHuggingFace: (filter: unknown) => {
+      const text = (value: unknown) => (typeof value === "string" && value.trim()) || undefined
+      const query = isRecord(filter) ? text(filter.query) : undefined
+      const author = isRecord(filter) ? text(filter.author) : undefined
+      if (!query && !author) throw new Error("Invalid search.")
+      return runtime.searchHuggingFace({ query, author })
     },
     getHuggingFaceModel: (repo: unknown) => {
       if (typeof repo !== "string" || hubRepo(repo) !== repo) throw new Error("Invalid repository.")

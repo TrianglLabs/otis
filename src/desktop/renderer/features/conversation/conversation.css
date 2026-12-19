@@ -301,13 +301,14 @@
 
 /* The open sessions not on screen, over the composer at its width, as far from what is above as
    from the composer box below. */
+/* Inset as the composer below it is, so the first chip lines up with its edge at every width. */
 .sessionStrip {
   display: flex;
   gap: 6px;
-  width: calc(100% - 56px);
-  max-width: calc(var(--content-max) - 56px);
+  width: 100%;
+  max-width: var(--content-max);
   margin: 0 auto;
-  padding-top: 10px;
+  padding: 10px var(--column-pad) 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
