@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { DetachedWindowAPI } from "happy-dom"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { HubQuant } from "../../../src/app/application.js"
 import type { GlobalSessionPickerItem } from "../../../src/app/global-sessions.js"
 import type { TranscriptEntry } from "../../../src/app/transcript.js"
 import type { ModelPickerItem } from "../../../src/inference/picker-catalog.js"
@@ -394,7 +395,7 @@ describe("AppShell settings navigation", () => {
     const tabs = within(sidebar).getAllByRole("tab")
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       "Inference",
-      "Model comparison",
+      "Models",
       "Extensions",
       "Appearance",
       "General",
@@ -406,8 +407,8 @@ describe("AppShell settings navigation", () => {
     expect(screen.getByText("Providers")).toBeTruthy()
 
     fireEvent.keyDown(tabs[0], { key: "ArrowDown" })
-    expect(screen.getByRole("tabpanel", { name: "Model comparison" })).toBeTruthy()
-    fireEvent.keyDown(screen.getByRole("tab", { name: "Model comparison" }), { key: "ArrowDown" })
+    expect(screen.getByRole("tabpanel", { name: "Models" })).toBeTruthy()
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Models" }), { key: "ArrowDown" })
     expect(screen.getByRole("tabpanel", { name: "Extensions" })).toBeTruthy()
     expect(screen.getByText("Installed skills")).toBeTruthy()
 
@@ -861,8 +862,9 @@ describe("AppShell settings navigation", () => {
       }),
     )
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
-    fireEvent.click(await screen.findByRole("tab", { name: "Model comparison" }))
-    const page = within(screen.getByRole("tabpanel", { name: "Model comparison" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Compare" }))
+    const page = within(screen.getByRole("tabpanel", { name: "Models" }))
     await page.findByText("Pareto front", { selector: ".settingsPareto-title" })
 
     // Ranked by score; GLM 5.3 at Together's price, blended three input to one output.
@@ -933,9 +935,84 @@ describe("AppShell settings navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
     // The hidden model picker asked at mount, which costs nothing without a key; the page does not.
     const asked = listModelScores.mock.calls.length
-    fireEvent.click(await screen.findByRole("tab", { name: "Model comparison" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Compare" }))
     expect(screen.getByText(/Add an OpenRouter key under Inference/)).toBeTruthy()
     expect(listModelScores).toHaveBeenCalledTimes(asked)
+  })
+
+  it("sizes a Hugging Face model's quantizations before adding one", async () => {
+    const quant = (name: string, fit: Partial<HubQuant>): HubQuant => ({
+      id: `hf.co/unsloth/Ornith-9B-GGUF:${name}`,
+      quant: name,
+      sizeBytes: 5 * 1024 ** 3,
+      fits: true,
+      cpuOffload: false,
+      contextLength: 131_072,
+      memoryBytes: 9 * 1024 ** 3,
+      added: false,
+      recommended: false,
+      ...fit,
+    })
+    const searchHuggingFace = vi.fn(async () => [
+      { id: "unsloth/Ornith-9B-GGUF", downloads: 48_200, likes: 310 },
+    ])
+    const getHuggingFaceModel = vi.fn(async (repo: string) => ({
+      repo,
+      displayName: "Ornith-9B",
+      contextLength: 262_144,
+      supportsImageInput: true,
+      templateTakesTools: false,
+      quants: [
+        quant("Q4_K_M", { recommended: true }),
+        quant("Q8_0", { cpuOffload: true, contextLength: 32_768, memoryBytes: 14 * 1024 ** 3 }),
+        quant("BF16", { fits: false, memoryBytes: 40 * 1024 ** 3 }),
+      ],
+    }))
+    const addLocalModel = vi.fn(async () => ({ ok: true as const }))
+    const setLlamaCppBuild = vi.fn(async () => ({ ok: true as const }))
+    await renderApp(
+      fakeApi({
+        searchHuggingFace,
+        getHuggingFaceModel,
+        addLocalModel,
+        setLlamaCppBuild,
+        getLlamaCpp: vi.fn(async () => ({
+          build: "b13489",
+          tested: "b13489",
+          latest: "b13518",
+          autoUpdate: false,
+        })),
+      }),
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
+    const page = within(screen.getByRole("tabpanel", { name: "Models" }))
+    expect(await page.findByText("b13489, tested with this version of Otis")).toBeTruthy()
+
+    fireEvent.change(page.getByRole("textbox", { name: "Search Hugging Face or paste a link" }), {
+      target: { value: "ornith" },
+    })
+    fireEvent.click(await page.findByRole("button", { name: /unsloth\/Ornith-9B-GGUF/ }))
+    expect(searchHuggingFace).toHaveBeenCalledWith("ornith")
+    expect(getHuggingFaceModel).toHaveBeenCalledWith("unsloth/Ornith-9B-GGUF")
+    expect(await page.findByText(/runs at 128K context in 9 GB/)).toBeTruthy()
+    expect(page.getByText(/runs at 32K context in 14 GB, partly on the CPU/)).toBeTruthy()
+    expect(page.getByText(/needs 40 GB, more than this computer has/)).toBeTruthy()
+    expect(page.getByText("Best fit")).toBeTruthy()
+    expect(page.getByText(/cannot use Otis' tools/)).toBeTruthy()
+
+    const adds = page.getAllByRole("button", { name: "Add" })
+    // The full-precision packing does not fit, so it cannot be added.
+    expect(adds.map((button) => button.hasAttribute("disabled"))).toEqual([false, false, true])
+    fireEvent.click(adds[0])
+    await waitFor(() =>
+      expect(addLocalModel).toHaveBeenCalledWith("hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M"),
+    )
+    expect(await page.findByRole("button", { name: "Added" })).toBeTruthy()
+
+    fireEvent.click(page.getByRole("button", { name: "Update to b13518" }))
+    await waitFor(() => expect(setLlamaCppBuild).toHaveBeenCalledWith("latest"))
   })
 
   it("searches, groups, pages, and bulk-toggles a long hosted catalog", async () => {
@@ -1696,6 +1773,7 @@ describe("AppShell settings navigation", () => {
       hasDownloadedPacking: true,
       cpuOffload: false,
       downloaded: true,
+      added: false,
       active: false,
     }
     const uncached: ModelPickerItem = {
@@ -1711,6 +1789,7 @@ describe("AppShell settings navigation", () => {
       hasDownloadedPacking: false,
       cpuOffload: false,
       downloaded: false,
+      added: false,
       active: false,
     }
     const overBudget: ModelPickerItem = {
@@ -1727,6 +1806,7 @@ describe("AppShell settings navigation", () => {
       hasDownloadedPacking: true,
       cpuOffload: false,
       downloaded: true,
+      added: false,
       active: false,
     }
     let catalog: ModelPickerItem[] = [cached, uncached, overBudget]

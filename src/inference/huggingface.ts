@@ -1,0 +1,316 @@
+import {
+  ADDED_MODEL_PREFIX,
+  type LocalAttentionSpec,
+  type LocalGgufFile,
+  type LocalModelSpec,
+} from "./local-catalog.js"
+
+const HUB = "https://huggingface.co"
+/** The header is read in growing ranges until it holds the geometry; past this it gives up. */
+const HEADER_LIMIT_BYTES = 64 * 1024 ** 2
+const GGUF_MAGIC = 0x46554747 // "GGUF", little-endian
+/** Split files are numbered `-00001-of-00003`; the first holds the metadata. */
+const SPLIT_SUFFIX = /-\d{5}-of-\d{5}$/
+/** The quantization in a file's name, e.g. `Q4_K_M`, `UD-IQ3_XXS`, or `BF16`. */
+const QUANT = /(?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|T?Q\d_\d|BF16|F16|F32|MXFP4(?:_MOE)?)$/i
+/** Projector quantizations by preference: small first, then the common full precisions. */
+const PROJECTOR_PREFERENCE = ["Q8_0", "F16", "BF16", "F32"]
+
+/** A repository the search found. */
+export type HubRepo = { id: string; downloads: number; likes: number }
+
+/**
+ * A repository's GGUF quantizations at one commit, each as the model Otis would run, and whether
+ * the chat template its metadata carries takes tools (undefined when it carries none).
+ */
+export type HubModel = { repo: string; quants: LocalModelSpec[]; templateTakesTools?: boolean }
+
+type HubOptions = { env?: NodeJS.ProcessEnv; fetch?: typeof fetch; signal?: AbortSignal }
+
+/** `owner/name` from a repository id, `hf.co/` name, or Hugging Face link; none for other text. */
+export function hubRepo(input: string) {
+  const match =
+    /^(?:https?:\/\/)?(?:huggingface\.co\/|hf\.co\/)?([\w.-]+\/[\w.-]+?)(?:[/:?#].*)?$/.exec(
+      input.trim(),
+    )
+  return match?.[1]
+}
+
+export async function searchHubModels(query: string, options: HubOptions = {}) {
+  const params = new URLSearchParams({
+    search: hubRepo(query) ?? query.trim(),
+    filter: "gguf",
+    sort: "downloads",
+    direction: "-1",
+    limit: "30",
+  })
+  const found = (await (await hub(`/api/models?${params}`, options)).json()) as HubRepo[]
+  return found.map(({ id, downloads, likes }): HubRepo => ({ id, downloads, likes }))
+}
+
+/**
+ * Every quantization a repository publishes, pinned to its current commit and each file's LFS
+ * SHA-256. The geometry the fit needs comes from the smallest one's GGUF header, read by range:
+ * every quantization of a model shares it.
+ */
+export async function hubModel(repo: string, options: HubOptions = {}): Promise<HubModel> {
+  const info = (await (await hub(`/api/models/${repo}`, options)).json()) as {
+    id: string
+    sha: string
+    gguf?: { chat_template?: string }
+  }
+  const tree = (await (
+    await hub(`/api/models/${info.id}/tree/${info.sha}?recursive=true`, options)
+  ).json()) as { type: string; path: string; size: number; lfs?: { oid: string } }[]
+  const files = tree.flatMap(({ type, path, size, lfs }): LocalGgufFile[] =>
+    type === "file" && lfs && path.endsWith(".gguf") ? [{ name: path, size, sha256: lfs.oid }] : [],
+  )
+  const base = (file: LocalGgufFile) => file.name.slice(file.name.lastIndexOf("/") + 1)
+  const preference = (file: LocalGgufFile) => {
+    const index = PROJECTOR_PREFERENCE.findIndex((quant) =>
+      base(file).toUpperCase().includes(quant),
+    )
+    return index < 0 ? PROJECTOR_PREFERENCE.length : index
+  }
+  const mmproj = files
+    .filter((file) => /^mmproj/i.test(base(file)))
+    .sort((a, b) => preference(a) - preference(b) || a.size - b.size)[0]
+  // A quantization is its files without the split numbering. Draft models for speculative
+  // decoding ride along in some repositories; they are not models.
+  const stems = new Map<string, LocalGgufFile[]>()
+  for (const file of files) {
+    if (/^(mmproj|mtp-)/i.test(base(file))) continue
+    const stem = file.name.slice(0, -".gguf".length).replace(SPLIT_SUFFIX, "")
+    stems.set(stem, [...(stems.get(stem) ?? []), file])
+  }
+  if (!stems.size) throw new Error(`${info.id} publishes no GGUF model files.`)
+  const packings = [...stems]
+    .map(([stem, parts]) => ({
+      stem,
+      parts: parts.sort((a, b) => a.name.localeCompare(b.name)) as [
+        LocalGgufFile,
+        ...LocalGgufFile[],
+      ],
+      size: parts.reduce((total, file) => total + file.size, 0),
+    }))
+    .sort((a, b) => a.size - b.size)
+  const metadata = await readHeader(info.id, info.sha, packings[0].parts[0].name, options)
+  const geometry = modelGeometry(metadata)
+  const name = info.id.slice(info.id.indexOf("/") + 1).replace(/[-_.]GGUF$/i, "")
+  const labels = packings.map(({ stem }) => QUANT.exec(stem)?.[0] ?? stem.split("/").at(-1))
+  const quants = packings.map(({ stem, parts }, index): LocalModelSpec => {
+    const label = labels[index] as string
+    // Two files whose names end in the same quantization keep their own names apart.
+    const quant = labels.indexOf(label) === labels.lastIndexOf(label) ? label : stem
+    return {
+      id: `${ADDED_MODEL_PREFIX}${info.id}:${quant}`,
+      displayName: name,
+      sourceModel: info.id,
+      ggufRepo: info.id,
+      ggufRevision: info.sha,
+      ggufFiles: parts,
+      ...(mmproj ? { mmproj } : {}),
+      quant,
+      supportsImageInput: mmproj !== undefined,
+      ...geometry,
+    }
+  })
+  const template = info.gguf?.chat_template
+  return {
+    repo: info.id,
+    quants,
+    ...(template === undefined ? {} : { templateTakesTools: /\btools\b/.test(template) }),
+  }
+}
+
+async function hub(path: string, options: HubOptions, headers: Record<string, string> = {}) {
+  const env = options.env ?? process.env
+  const token = env.HF_TOKEN?.trim() || env.HUGGING_FACE_HUB_TOKEN?.trim()
+  const response = await (options.fetch ?? fetch)(`${HUB}${path}`, {
+    headers: {
+      "user-agent": "otis",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    signal: options.signal,
+    redirect: "follow",
+  })
+  // Hugging Face answers 401 for a repository that does not exist as well as a gated one.
+  if (response.status === 401 || response.status === 403 || response.status === 404)
+    throw new Error(
+      "Hugging Face has no public model by that name. A gated or private one needs HF_TOKEN set " +
+        "to a token that can read it.",
+    )
+  if (!response.ok) throw new Error(`Hugging Face could not answer (HTTP ${response.status}).`)
+  return response
+}
+
+/**
+ * The GGUF metadata of a file, read by byte range: a megabyte first, four times more until the
+ * model's geometry is in it, since a tokenizer's vocabulary can take several.
+ */
+async function readHeader(repo: string, revision: string, file: string, options: HubOptions) {
+  for (let bytes = 1024 ** 2; ; bytes *= 4) {
+    const response = await hub(`/${repo}/resolve/${revision}/${file}`, options, {
+      range: `bytes=0-${bytes - 1}`,
+    })
+    // A server that ignores the range would send the whole file.
+    if (response.status !== 206 && Number(response.headers.get("content-length")) > bytes) {
+      await response.body?.cancel()
+      throw new Error("Hugging Face sent the whole model instead of its header.")
+    }
+    const buffer = new Uint8Array(await response.arrayBuffer())
+    const metadata = ggufMetadata(buffer)
+    const arch = metadata.get("general.architecture")
+    const has = (key: string) => metadata.has(`${arch}.${key}`)
+    const vocabulary = has("vocab_size") || metadata.has("tokenizer.ggml.tokens")
+    if (vocabulary && has("block_count") && has("embedding_length") && has("context_length"))
+      return metadata
+    if (buffer.byteLength < bytes || bytes >= HEADER_LIMIT_BYTES)
+      throw new Error(`Otis could not read the model's architecture from ${file}.`)
+  }
+}
+
+/**
+ * GGUF metadata by key, as far as `bytes` holds it: scalars, numeric arrays in full, and for a
+ * string array (a tokenizer's vocabulary) only its length.
+ */
+export function ggufMetadata(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const decoder = new TextDecoder()
+  const metadata = new Map<string, unknown>()
+  let at = 0
+  const take = (length: number) => {
+    const start = at
+    at += length
+    if (at > bytes.byteLength) throw TRUNCATED
+    return start
+  }
+  const u64 = () => Number(view.getBigUint64(take(8), true))
+  const text = () => {
+    const length = u64()
+    const start = take(length)
+    return decoder.decode(bytes.subarray(start, start + length))
+  }
+  const value = (type: number): unknown => {
+    switch (type) {
+      case 0:
+        return view.getUint8(take(1))
+      case 1:
+        return view.getInt8(take(1))
+      case 2:
+        return view.getUint16(take(2), true)
+      case 3:
+        return view.getInt16(take(2), true)
+      case 4:
+        return view.getUint32(take(4), true)
+      case 5:
+        return view.getInt32(take(4), true)
+      case 6:
+        return view.getFloat32(take(4), true)
+      case 7:
+        return view.getUint8(take(1)) !== 0
+      case 8:
+        return text()
+      case 10:
+        return u64()
+      case 11:
+        return Number(view.getBigInt64(take(8), true))
+      case 12:
+        return view.getFloat64(take(8), true)
+      default:
+        throw new Error(`The GGUF header holds a value of unknown type ${type}.`)
+    }
+  }
+  try {
+    if (view.getUint32(take(4), true) !== GGUF_MAGIC || view.getUint32(take(4), true) < 2)
+      throw new Error("The file is not a GGUF model Otis can read.")
+    take(8) // tensor count
+    for (let count = u64(); count > 0; count -= 1) {
+      const key = text()
+      const type = view.getUint32(take(4), true)
+      if (type !== 9) {
+        metadata.set(key, value(type))
+        continue
+      }
+      const itemType = view.getUint32(take(4), true)
+      const length = u64()
+      if (itemType !== 8) {
+        metadata.set(
+          key,
+          Array.from({ length }, () => value(itemType)),
+        )
+        continue
+      }
+      metadata.set(key, length)
+      for (let index = 0; index < length; index += 1) text()
+    }
+  } catch (error) {
+    if (error !== TRUNCATED) throw error
+  }
+  return metadata
+}
+
+const TRUNCATED = Symbol("truncated")
+
+/**
+ * What the fit needs from a model's metadata, as llama.cpp reads it: the layers that keep a KV
+ * cache (recurrent layers keep fixed state), their key and value widths, which slide over a
+ * window, or the compressed latent MLA caches. A sliding window whose layers the header does not
+ * name counts as full attention, so the estimate errs high.
+ */
+export function modelGeometry(metadata: Map<string, unknown>) {
+  const arch = metadata.get("general.architecture") as string
+  const get = (key: string) => metadata.get(`${arch}.${key}`)
+  const number = (key: string) => {
+    const found = get(key)
+    return typeof found === "number" ? found : undefined
+  }
+  const perLayer = (key: string) => {
+    const found = get(key)
+    return (layer: number) =>
+      (Array.isArray(found) ? found[layer] : found) as number | boolean | undefined
+  }
+  const layers = number("block_count") as number
+  const hiddenSize = number("embedding_length") as number
+  const heads = perLayer("attention.head_count")
+  const kvHeads = perLayer("attention.head_count_kv")
+  const swaPattern = get("attention.sliding_window_pattern")
+  const window = number("attention.sliding_window")
+  const interval = number("full_attention_interval")
+  const loraRank = number("attention.kv_lora_rank")
+  const groups = new Map<string, { layers: number; bytes: number; window?: number }>()
+  for (let layer = 0; layer < layers; layer += 1) {
+    if (interval && (layer + 1) % interval !== 0) continue
+    const headCount = Number(heads(layer) ?? 0)
+    const kv = Number(kvHeads(layer) ?? headCount)
+    if (!kv) continue
+    const sliding =
+      Boolean(window) &&
+      (Array.isArray(swaPattern)
+        ? swaPattern[layer] === true
+        : typeof swaPattern === "number" && (layer + 1) % swaPattern !== 0)
+    const width = (key: string) =>
+      number(`${key}${sliding ? "_swa" : ""}`) ?? number(key) ?? hiddenSize / headCount
+    const bytes = loraRank
+      ? (loraRank + (number("rope.dimension_count") ?? 0)) * 2
+      : kv * (width("attention.key_length") + width("attention.value_length")) * 2
+    const key = `${bytes}:${sliding ? window : ""}`
+    const group = groups.get(key) ?? { layers: 0, bytes, ...(sliding ? { window } : {}) }
+    group.layers += 1
+    groups.set(key, group)
+  }
+  const attention: LocalAttentionSpec = {
+    groups: [...groups.values()].map(({ layers, bytes, window }) => ({
+      layers,
+      bytesPerTokenPerLayer: bytes,
+      ...(window === undefined ? {} : { window }),
+    })),
+  }
+  return {
+    nativeContextLength: number("context_length") as number,
+    attention,
+    vocabSize: number("vocab_size") ?? (metadata.get("tokenizer.ggml.tokens") as number),
+    hiddenSize,
+  }
+}

@@ -1010,6 +1010,24 @@ svg.settingsProvider-mark {
   vertical-align: 1px;
 }
 
+/*
+ * Hugging Face: a repository's name sits beside the way back to the results. A quantization this
+ * computer cannot hold reads in the error color; the best fit's tag takes the accent.
+ */
+.settingsRow.settingsHub-head {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.settingsHub-misfit {
+  color: var(--pink);
+}
+
+.settingsSkill-tag.settingsHub-best {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+
 .settingsSkills-actions {
   display: flex;
   flex-shrink: 0;

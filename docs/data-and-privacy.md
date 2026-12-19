@@ -88,6 +88,12 @@ expand on request in the desktop app.
   be reached, models are not offered the web tools. While no provider answers, sessions move to a model on this
   machine until the network returns, unless Local model when offline is switched off. With it on, Otis also downloads, while online, the pinned llama.cpp
   runtime that model needs from the llama.cpp GitHub releases, verified like every runtime download.
+- Managed local models download from Hugging Face, and the `llama-server` build from llama.cpp's GitHub releases.
+  Searching Hugging Face or sizing a repository from Settings → Models or `/hub` sends the search text or repository
+  name to Hugging Face's public API, plus a byte-range read of one GGUF header; `HF_TOKEN`, when set, goes only
+  there. Checking for a newer llama.cpp build reads `api.github.com`'s public list of llama.cpp releases, with no
+  key; it happens when Settings → Models or `/settings` shows llama.cpp, or once per run with **Keep llama.cpp up to
+  date** on.
 - NVIDIA PAIR traffic goes to a loopback proxy. PAIR owns communication and routing within the user's cluster.
 - Web search and page reading go directly to Exa's MCP from the local runtime, on its keyless free tier: the
   objective, the search queries, or the page address, and no model name or session. When Exa fails, the same request

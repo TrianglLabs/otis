@@ -31,8 +31,9 @@ local token. There is no relay, account, or Otis-operated endpoint in between.
   Intellect, River AI, OpenRouter), called directly from the local runtime; local models via either Otis-managed llama.cpp
   `llama-server`, user-managed oMLX, or an NVIDIA PAIR endpoint on loopback.
 - Web access: Exa's MCP, then Parallel Search MCP when Exa fails, called directly from the local runtime with no key.
-- Models: curated official Hugging Face checkpoints for managed local GGUF, live user-managed oMLX and PAIR endpoint inventory,
-  plus user-selectable hosted models that are known to support tool calling (see the model policy).
+- Models: curated official Hugging Face checkpoints for managed local GGUF, GGUF models the user adds from Hugging
+  Face, live user-managed oMLX and PAIR endpoint inventory, plus user-selectable hosted models that are known to
+  support tool calling (see the model policy).
 - Configuration: private local file, with `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `BASETEN_API_KEY`,
   `PRIME_API_KEY`, `RIVER_API_KEY`, and `OPENROUTER_API_KEY` as environment overrides.
 - Sessions and usage: append-only local JSONL events.
@@ -55,6 +56,11 @@ carry no such flag, so Otis offers only the models their function-calling docume
 live `/v1/models` still list them (`CURATED_TOOL_MODELS` in `src/inference/catalog.ts`). Managed-local
 catalog entries must use official Hugging Face checkpoints; GGUF files come from the model author when they publish
 GGUF, otherwise from ggml-org or a conversion of those official weights. Keep requests portable across supported models.
+Users may add GGUF models from any Hugging Face repository (`hf.co/<owner>/<name>:<quant>` ids); they stay out of
+the curated catalog and its rules, are the user's to vouch for, tool calling included, and are offered only with a
+memory fit computed from their GGUF header before anything downloads. Each is pinned to the repository commit and
+the SHA-256 Hugging Face lists per file. Otis runs the llama.cpp build it pins and tests; the user may move to a
+newer upstream build, only one whose archive GitHub publishes a SHA-256 digest for, and back.
 PAIR models are not part of Otis' curated GGUF catalog; discover them only from PAIR's cluster-aggregated `/api/tags`
 and `/v1/models` routes and do not send a preflight inference request before selection. Otis must not install or control
 PAIR, its engines, or its cluster. Treat PAIR inventory context as a model-architecture maximum for display only. Never

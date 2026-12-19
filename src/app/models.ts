@@ -4,6 +4,11 @@ import { compactionContextLength, requireLocalContextLength } from "../inference
 import { describeError } from "../inference/errors.js"
 import { detectHardware, type HardwareProbe } from "../inference/hardware.js"
 import {
+  type LlamaCppRelease,
+  latestLlamaCppRelease,
+  llamaRuntimeReleaseTag,
+} from "../inference/llama-binary.js"
+import {
   LlamaCppRuntime,
   type LocalLoadProgress,
   localLoadStatus,
@@ -295,6 +300,12 @@ export class ModelHost {
   servers: Partial<Record<ServerProvider, ServerSettings>> = {}
   /** The Prime Intellect team billed for inference, when the user works from a team wallet. */
   primeTeamId: string | undefined
+  /** The models the user added from Hugging Face, beside the curated ones. */
+  added: readonly LocalModelSpec[] = []
+  /** Move to the newest llama.cpp build when a local model first loads in this run. */
+  llamaAutoUpdate = false
+  /** The application persists a build the host moved to on its own. */
+  onLlamaRelease: ((release: LlamaCppRelease) => Promise<void>) | undefined
   activeLocal: ActiveLocalModel | undefined
   localThinking: LocalThinkingPreferences = {}
   load: ModelLoad | undefined
@@ -309,6 +320,7 @@ export class ModelHost {
   #state: Exclude<ModelState, "ready"> = "unconfigured"
   #error: string | undefined
   #selecting = 0
+  #llamaChecked = false
   #prepareId = 0
   #selectionId = 0
   #selectionController: AbortController | undefined
@@ -398,6 +410,9 @@ export class ModelHost {
     )
     this.primeTeamId = settings.primeintellectTeamId
     this.localThinking = { ...settings.localThinking }
+    this.added = settings.addedModels ?? []
+    this.llama.release = settings.llamaCpp?.release
+    this.llamaAutoUpdate = settings.llamaCpp?.autoUpdate === true
   }
 
   /** A hosted provider's client, billed to the Prime Intellect team when one is set. */
@@ -416,7 +431,7 @@ export class ModelHost {
     if (!id) return undefined
     const provider = settings.modelProvider ?? (isLocalModelId(id) ? "local" : "fireworks")
     if (provider === "local") {
-      const spec = findLocalModel(id)
+      const spec = findLocalModel(id, settings.addedModels ?? [])
       if (!spec) return undefined
       const model = catalogModelFromSpec(spec, settings.modelContextLength)
       return { model, supportsImageInput: spec.supportsImageInput, client: undefined }
@@ -633,10 +648,23 @@ export class ModelHost {
     }
 
     if (isLocalCatalogModel(model)) {
-      const spec = findLocalModel(model.id)
+      const spec = findLocalModel(model.id, this.added)
       if (!spec) throw new Error(`Unknown local model: ${model.id}`)
       const hardware = await detectHardware()
       options.signal.throwIfAborted()
+      // Once a run, a user who keeps llama.cpp current moves to the newest build, which then
+      // downloads as this load's first step. Offline, the build in use serves.
+      if (this.llamaAutoUpdate && !this.#llamaChecked) {
+        this.#llamaChecked = true
+        const latest = await latestLlamaCppRelease(hardware, { signal: options.signal }).catch(
+          () => undefined,
+        )
+        const current = llamaRuntimeReleaseTag(hardware, this.llama.release)
+        if (latest && Number(latest.tag.slice(1)) > Number(current.slice(1))) {
+          this.llama.release = latest
+          await this.onLlamaRelease?.(latest)
+        }
+      }
       const fit = fitLocalModel(spec, hardware)
       const selectedSpec = fit.model
       const serving = await guarded(() =>
@@ -721,7 +749,7 @@ export class ModelHost {
   ): Promise<ModelSelection & { client: InferenceClient }> {
     const { provider, modelId } = options
     if (provider === "local") {
-      const spec = findLocalModel(modelId)
+      const spec = findLocalModel(modelId, this.added)
       if (!spec) throw new Error(`Unknown local model: ${modelId}`)
       const hardware = await detectHardware()
       const fit = fitLocalModel(spec, hardware)
@@ -785,6 +813,13 @@ export class ModelHost {
       supportsImageInput: options.supportsImageInput,
       client: this.hostedClient(provider, apiKey, modelId),
     }
+  }
+
+  /** Serves the active local model again, in the selection queue, on the build now chosen. */
+  async restartLocal() {
+    await this.enqueueSelection(async (signal) => {
+      if (this.activeLocal) await this.restorePrevious(this.activeLocal, undefined, signal)
+    })
   }
 
   /** Stops the managed server; local sessions keep their model but lose the client. */

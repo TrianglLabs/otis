@@ -190,6 +190,40 @@ what the model is best and worst at, with a link to the model card, and the figu
 The managed server listens only on `127.0.0.1`. Otis starts it with llama.cpp's Jinja chat-template support and keeps
 tool execution in the Otis runtime instead of enabling llama.cpp's built-in tools.
 
+## Add a model from Hugging Face
+
+Beyond the curated list, any public GGUF repository on Hugging Face can be added: from **Settings → Models → Local**
+in the desktop app, or `/hub <search or link>` in the terminal. Search by name, or paste a repository id or link,
+then open a repository to see each quantization it publishes, sized for this computer before anything downloads:
+
+- the download size, the vision projector included when the repository publishes one;
+- the context the fit allows and the memory it takes there, or that it runs only with some layers on the CPU; or
+- the memory it needs, when it is more than this computer has. Those cannot be added.
+
+**Best fit** marks the largest quantization that stays on the GPU with at least 32K of context (or the model's whole
+window), short of full precision. The figures come from the model's GGUF header, read by byte range from the smallest
+quantization, so sizing a repository downloads a few megabytes at most. They use the same estimate as the curated
+models, described below; a sliding window whose layers the header does not name is counted as full attention.
+
+Adding a quantization pins it to the repository's current commit and each file's SHA-256 as Hugging Face lists it.
+It then appears in the model picker like a curated model, and downloads and verifies when first chosen; adding it
+again moves it to the repository's newest commit. Repository files live under `models/huggingface/<owner>/<name>`.
+Deleting an added model removes its files and takes it off the list. A gated or private repository needs `HF_TOKEN`
+(or `HUGGING_FACE_HUB_TOKEN`) set to a token that can read it.
+
+Added models are the user's choice: Otis does not vet them, and whether one calls tools well is up to the model.
+When a repository's chat template takes no tools, Otis says so before it is added.
+
+## Update llama.cpp
+
+Otis pins and tests one llama.cpp build per release. A model whose architecture that build does not know fails to
+load with a message naming the build; **Settings → Models → Local → llama.cpp** in the desktop app, or the
+**llama.cpp** row in the terminal's `/settings`, moves local models to the newest upstream build for this computer
+and back to the tested one. Builds come from llama.cpp's GitHub releases, newest first, and only archives GitHub
+publishes a SHA-256 digest for are used; the build downloads and verifies before it replaces the running one, and a
+local model being served restarts on it. **Keep llama.cpp up to date**, off by default, checks once per run, when a
+local model first loads. An Otis release that pins a build past the one chosen goes back to its own.
+
 ## Context and memory estimates
 
 For a model that is not running, the picker labels its calculated context as `Est.`. The `memory` figure is the
@@ -216,8 +250,9 @@ the active session's context meter and compaction behavior.
 ## Delete downloaded models
 
 When at least one GGUF is cached, delete it from the model catalog: open the catalog from the composer's model chip
-in the desktop app, or choose **Delete local model** under `/settings` in the terminal. Otis only deletes files
-from its own model cache.
+in the desktop app, or press Ctrl+X twice on its row in the terminal's `/model`. An added Hugging Face model can be
+deleted the same way before it downloads, or removed under Settings → Models. Otis only deletes files from its own
+model cache.
 
 - Deleting an inactive model does not interrupt the active server.
 - Deleting the active model stops `llama-server` and clears the selection.

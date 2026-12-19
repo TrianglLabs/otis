@@ -176,7 +176,38 @@ export const fr: Messages = {
     "Intelligence Index d’Artificial Analysis, via OpenRouter, face au prix le plus bas de chaque modèle.",
   "settings.paretoGpqaSource":
     "Précision GPQA Diamond et coût par question issus des tests d’OpenRouter.",
-  "settings.compare": "Comparer les modèles",
+  "settings.compare": "Comparer",
+  "settings.huggingFace": "Hugging Face",
+  "settings.hubSearch": "Rechercher sur Hugging Face ou coller un lien",
+  "settings.hubSearching": "Recherche sur Hugging Face…",
+  "settings.hubReading": "Évaluation de chaque quantification pour cet ordinateur…",
+  "settings.hubNoResults": "Aucun modèle GGUF ne correspond.",
+  "settings.hubPopularity": "{{downloads}} téléchargements · {{likes}} j'aime",
+  "settings.hubBack": "Retour aux résultats",
+  "settings.hubContext": "Contexte de {{context}}",
+  "settings.hubRecommended": "Meilleur choix",
+  "settings.hubDownload": "{{size}} à télécharger",
+  "settings.hubFits": "tourne avec {{context}} de contexte dans {{memory}}",
+  "settings.hubFitsOffload":
+    "tourne avec {{context}} de contexte dans {{memory}}, en partie sur le CPU",
+  "settings.hubNeeds": "demande {{memory}}, plus que n'en a cet ordinateur",
+  "settings.hubAdd": "Ajouter",
+  "settings.hubAdded": "Ajouté",
+  "settings.hubNoTools":
+    "Le modèle de chat de ce modèle n'accepte pas d'outils : il ne peut pas utiliser ceux d'Otis.",
+  "settings.hubNote":
+    "Les modèles viennent directement de leur dépôt Hugging Face, figés à sa version actuelle, et chaque téléchargement est vérifié avec les sommes de contrôle du dépôt. Les modèles ajoutés apparaissent dans le sélecteur de modèles, qui les télécharge. La qualité de l'usage des outils dépend du modèle.",
+  "settings.addedModels": "Modèles ajoutés",
+  "settings.llamaBuild": "Version",
+  "settings.llamaTested": "{{build}}, testée avec cette version d'Otis",
+  "settings.llamaNewer": "{{build}}, plus récente que la version testée {{tested}}",
+  "settings.llamaUseTested": "Utiliser la version testée",
+  "settings.llamaUpdate": "Passer à {{build}}",
+  "settings.llamaAutoUpdate": "Garder llama.cpp à jour",
+  "settings.llamaAutoUpdateDetail":
+    "Passe à la version la plus récente au premier chargement d'un modèle local",
+  "settings.llamaNote":
+    "llama.cpp exécute les modèles locaux. Les versions récentes prennent en charge des architectures plus récentes ; chaque téléchargement est vérifié avec la somme de contrôle publiée par GitHub.",
   "settings.compareNoKey":
     "Les notes viennent des benchmarks d’OpenRouter. Ajoutez une clé OpenRouter dans Inférence pour comparer les modèles.",
   "settings.compareModel": "Modèle",

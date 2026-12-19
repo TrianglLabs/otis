@@ -15,12 +15,20 @@ import {
   removeRetiredLocalModels,
 } from "../inference/gguf-cache.js"
 import { detectHardware, type HardwareProbe } from "../inference/hardware.js"
+import { hubModel } from "../inference/huggingface.js"
 import { validateImageAttachments } from "../inference/images.js"
+import {
+  latestLlamaCppRelease,
+  llamaRuntimeReleaseTag,
+  supportsLlamaCppTarget,
+} from "../inference/llama-binary.js"
 import { localLoadStatus } from "../inference/llama-runtime.js"
 import {
+  ADDED_MODEL_PREFIX,
   catalogModelFromSpec,
   findLocalModel,
   type LocalModelSpec,
+  localModelWeightBytes,
 } from "../inference/local-catalog.js"
 import { fitLocalModel } from "../inference/local-fit.js"
 import type { LocalThinkingState } from "../inference/local-thinking.js"
@@ -74,8 +82,10 @@ import {
   loadLocalSettings,
   type ProjectSettings,
   type SettingsList,
+  saveAddedModels,
   saveHostedApiKey,
   saveKeepAwake,
+  saveLlamaCpp,
   saveLocalServers,
   saveLocalThinking,
   saveOfflineFallback,
@@ -272,6 +282,46 @@ export type AppEvent = AppEventBody & { runtime: number }
  * SELECTION_SUPERSEDED or SELECTION_CANCELLED rather than a failure.
  */
 export type SelectionResult = { ok: true } | { ok: false; reason: string }
+
+/** A quantization on Hugging Face, sized against this machine as the local fit sizes it. */
+export type HubQuant = {
+  /** The id it takes once added: `hf.co/<repository>:<quantization>`. */
+  id: string
+  quant: string
+  /** Bytes to download, the vision projector included. */
+  sizeBytes: number
+  /** It runs here, at `contextLength` in `memoryBytes`; otherwise it needs `memoryBytes`. */
+  fits: boolean
+  /** It fits only with some layers on the CPU, which is slower. */
+  cpuOffload: boolean
+  contextLength: number
+  memoryBytes: number
+  added: boolean
+  recommended: boolean
+}
+
+export type HubModelView = {
+  repo: string
+  displayName: string
+  /** The model's native window, from its GGUF header. */
+  contextLength: number
+  supportsImageInput: boolean
+  /** Whether its chat template takes tools; absent when the repository publishes none. */
+  templateTakesTools?: boolean
+  /** Smallest first. */
+  quants: HubQuant[]
+}
+
+/** Builds are upstream tags such as `b13489`. */
+export type LlamaCppStatus = {
+  /** What local models run on. */
+  build: string
+  /** What this release of Otis pins and was tested with. */
+  tested: string
+  /** The newest upstream build for this computer; absent when GitHub does not answer. */
+  latest?: string
+  autoUpdate: boolean
+}
 
 export type SelectModelOptions = {
   signal?: AbortSignal
@@ -529,6 +579,7 @@ export class Application {
     this.permissionMode = settings.permissions?.defaultMode ?? DEFAULT_PERMISSION_MODE
     this.#settingsRules = [...(settings.permissions?.rules ?? [])]
     this.models = new ModelHost({ env: options.env })
+    this.models.onLlamaRelease = (release) => this.#saveLlamaCpp({ release })
     this.models.onLocal = (selection) => {
       for (const runtime of this.#runtimes)
         if (runtime.selection?.model.provider === "local")
@@ -871,12 +922,18 @@ export class Application {
     const servers = Object.values(await this.models.discoverServers()).flat()
     if (servers.length) return lastFirst(servers).map((model) => ({ model }))
     const hardware = await detectHardware()
-    const local = (await listModelPickerItems({ hardware })).filter(
+    const local = (
+      await listModelPickerItems({
+        hardware,
+        addedModels: this.models.added,
+        llamaRelease: this.models.llama.release,
+      })
+    ).filter(
       (item): item is LocalPickerChoice =>
         item.kind === "model" && item.provider === "local" && item.downloaded && item.available,
     )
     return lastFirst(local).map((item) => {
-      const spec = findLocalModel(item.id)
+      const spec = findLocalModel(item.id, this.models.added)
       if (!spec) throw new Error(`Unknown local model: ${item.id}`)
       return {
         model: toLocalCatalogModel(item),
@@ -1445,7 +1502,8 @@ export class Application {
     const apiKey = isHostedModel(model) ? this.hostedApiKeys[model.provider] : undefined
     if (!isHostedModel(model) || !apiKey) {
       selection.supportsImageInput =
-        model.provider === "local" && findLocalModel(model.id)?.supportsImageInput === true
+        model.provider === "local" &&
+        findLocalModel(model.id, this.models.added)?.supportsImageInput === true
       this.#notify({ type: "status" })
       if (!selection.supportsImageInput) throw unsupported()
       return
@@ -2039,7 +2097,7 @@ Write the note in two to four sentences: what the phrase means in this answer, a
     const models = this.models
     if (this.#deleting || this.anyBusy || models.selecting)
       throw new Error("Finish the current work before deleting a model.")
-    const spec = findLocalModel(modelId)
+    const spec = findLocalModel(modelId, models.added)
     if (!spec) throw new Error("That model is not in the local catalog.")
     this.#deleting = true
     try {
@@ -2052,7 +2110,7 @@ Write the note in two to four sentences: what the phrase means in this answer, a
         const previousActive = models.activeLocal
         let settingsCleared = false
         try {
-          const downloaded = await listDownloadedLocalModels()
+          const downloaded = await listDownloadedLocalModels(models.added)
           const deletingLast = downloaded.length === 1 && downloaded[0]?.id === spec.id
           if ((await loadLocalSettings()).model === spec.id) {
             await clearSelectedModel()
@@ -2076,17 +2134,135 @@ Write the note in two to four sentences: what the phrase means in this answer, a
           throw new Error(`Could not delete ${spec.displayName}: ${describeError(failure)}`)
         }
         for (const runtime of users) runtime.selection = undefined
+        // An added model goes with its files; adding it again takes a moment.
+        if (models.added.includes(spec))
+          await this.#saveAddedModels(models.added.filter((model) => model !== spec))
         if (active) {
           models.cancelPrepare()
           models.setState("unconfigured")
         }
-        return { wasActive: active, remaining: await listDownloadedLocalModels() }
+        return { wasActive: active, remaining: await listDownloadedLocalModels(models.added) }
       })
       if (!deleted) throw new Error(SELECTION_CANCELLED)
       return deleted
     } finally {
       this.#deleting = false
     }
+  }
+
+  /**
+   * A Hugging Face repository's GGUF quantizations, each with what it would take on this
+   * machine: the context the fit allows and the memory at it, or the memory it needs at the
+   * least context when it does not fit. The recommended one is the largest that leaves the GPU
+   * room for at least 32K of context (or the model's whole window), short of full precision.
+   */
+  async huggingFaceModel(repo: string): Promise<HubModelView> {
+    const [model, hardware] = await Promise.all([hubModel(repo), detectHardware()])
+    const quants = model.quants.map((spec): HubQuant => {
+      const fit = fitLocalModel(spec, hardware)
+      return {
+        id: spec.id,
+        quant: spec.quant,
+        sizeBytes: localModelWeightBytes(spec),
+        fits: fit.available && supportsLlamaCppTarget(hardware),
+        cpuOffload: fit.requiresCpuOffload,
+        contextLength: fit.contextLength,
+        memoryBytes: fit.memoryRequiredBytes,
+        added: this.models.added.some((added) => added.id === spec.id),
+        recommended: false,
+      }
+    })
+    const roomy = quants.filter(
+      (quant, index) =>
+        quant.fits &&
+        !quant.cpuOffload &&
+        !/^(B?F16|F32)$/i.test(quant.quant) &&
+        quant.contextLength >= Math.min(model.quants[index].nativeContextLength, 32_768),
+    )
+    const best = roomy.reduce<HubQuant | undefined>(
+      (largest, quant) => (largest && largest.sizeBytes >= quant.sizeBytes ? largest : quant),
+      undefined,
+    )
+    if (best) best.recommended = true
+    const [spec] = model.quants
+    return {
+      repo: model.repo,
+      displayName: spec.displayName,
+      contextLength: spec.nativeContextLength,
+      supportsImageInput: spec.supportsImageInput,
+      ...(model.templateTakesTools === undefined
+        ? {}
+        : { templateTakesTools: model.templateTakesTools }),
+      quants,
+    }
+  }
+
+  /**
+   * Adds a quantization from Hugging Face to the local catalog, pinned to the repository's
+   * current commit; adding one again moves it to the newest. It downloads when first selected.
+   */
+  async addLocalModel(id: string) {
+    const repo = id.slice(ADDED_MODEL_PREFIX.length, id.lastIndexOf(":"))
+    const spec = (await hubModel(repo)).quants.find((quant) => quant.id === id)
+    if (!spec) throw new Error("The repository no longer publishes that quantization.")
+    await this.#saveAddedModels([...this.models.added.filter((model) => model.id !== id), spec])
+  }
+
+  async #saveAddedModels(added: LocalModelSpec[]) {
+    await saveAddedModels(added)
+    this.settings.addedModels = added
+    this.models.added = added
+    this.#notify({ type: "status" })
+  }
+
+  /**
+   * The llama.cpp build local models run on, the one this release of Otis was tested with, and
+   * the newest upstream build for this computer; none when GitHub does not answer.
+   */
+  async llamaCppStatus(): Promise<LlamaCppStatus> {
+    const hardware = await detectHardware()
+    const latest = await latestLlamaCppRelease(hardware).catch(() => undefined)
+    return {
+      build: llamaRuntimeReleaseTag(hardware, this.models.llama.release),
+      tested: llamaRuntimeReleaseTag(hardware),
+      ...(latest ? { latest: latest.tag } : {}),
+      autoUpdate: this.settings.llamaCpp?.autoUpdate === true,
+    }
+  }
+
+  /**
+   * Moves local models to the newest llama.cpp build, or back to the tested one. The build is
+   * downloaded and verified first, so a failure changes nothing; a local model being served then
+   * restarts on it.
+   */
+  async setLlamaCppBuild(build: "latest" | "tested") {
+    if (this.anyBusy || this.models.selecting)
+      throw new Error("Finish the current work before changing llama.cpp.")
+    const hardware = await detectHardware()
+    const { llama } = this.models
+    const previous = llama.release
+    llama.release = build === "latest" ? await latestLlamaCppRelease(hardware) : undefined
+    try {
+      await llama.installRuntime(hardware, new AbortController().signal)
+    } catch (error) {
+      llama.release = previous
+      throw error
+    }
+    await this.#saveLlamaCpp({ release: llama.release })
+    await this.models.restartLocal()
+  }
+
+  /** Whether Otis moves to the newest llama.cpp build when a local model first loads in a run. */
+  async setLlamaCppAutoUpdate(enabled: boolean) {
+    this.models.llamaAutoUpdate = enabled
+    await this.#saveLlamaCpp({ autoUpdate: enabled || undefined })
+  }
+
+  async #saveLlamaCpp(change: NonNullable<LocalSettings["llamaCpp"]>) {
+    const llamaCpp = { ...this.settings.llamaCpp, ...change }
+    await saveLlamaCpp(llamaCpp)
+    this.settings.llamaCpp = llamaCpp
+    this.#notify({ type: "status" })
   }
 
   /** Disposes every runtime (turns stopped, locks released), then stops the models. */

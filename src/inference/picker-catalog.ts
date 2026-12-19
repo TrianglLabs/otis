@@ -3,11 +3,17 @@ import { LOCAL_MIN_CONTEXT_LENGTH } from "./context-policy.js"
 import { isAnyLocalModelPackingDownloaded, isLocalGgufDownloaded } from "./gguf-cache.js"
 import { detectHardware, type HardwareProbe, inferenceMemoryBudget } from "./hardware.js"
 import {
+  type LlamaCppRelease,
   llamaRuntimeRuns,
   supportsLlamaCppTarget,
   unsupportedLlamaCppTargetMessage,
 } from "./llama-binary.js"
-import { findLocalModel, isLocalModelId, LOCAL_MODELS } from "./local-catalog.js"
+import {
+  findLocalModel,
+  isLocalModelId,
+  LOCAL_MODELS,
+  type LocalModelSpec,
+} from "./local-catalog.js"
 import { fitLocalModel, formatMemoryLabel, memoryRequiredFor } from "./local-fit.js"
 import { pairModelKey } from "./pair.js"
 import { modelKey, providerLabel } from "./picker-filter.js"
@@ -58,6 +64,8 @@ export type LocalPickerChoice = LocalCatalogModel & {
    */
   hasDownloadedPacking: boolean
   downloaded: boolean
+  /** The user added it from Hugging Face; deleting it removes it from the catalog too. */
+  added: boolean
   /** Some layers run on the CPU because the model exceeds the GPU budget at 64K. */
   cpuOffload: boolean
   /** Size of the selected packing's GGUF files, cached or not. */
@@ -112,6 +120,10 @@ type ListModelPickerOptions = {
    */
   offline?: { returnsTo?: HostedModel }
   hardware?: HardwareProbe
+  /** Models the user added from Hugging Face, listed after the curated ones. */
+  addedModels?: readonly LocalModelSpec[]
+  /** The llama.cpp build the user updated to, which decides what a model's minimum build allows. */
+  llamaRelease?: LlamaCppRelease
   dataDirectory?: string
   loadStatus?: { modelId: string; status: ModelPickerStatus }
   loadedLocalModel?: { model: string; contextLength: number }
@@ -153,7 +165,7 @@ const CPU_RECOMMENDATION_GROUPS: PreferenceGroups = [
   ["LiquidAI/LFM2.5-2.6B"],
 ]
 
-function recommendLocalModels(hardware: HardwareProbe) {
+function recommendLocalModels(hardware: HardwareProbe, release: LlamaCppRelease | undefined) {
   const gpu = inferenceMemoryBudget(hardware).gpuMemoryBudgetBytes
   // A GPU that holds a whole model wins. Otherwise the host-bandwidth order applies, whether the
   // GPU is small, unreported, or absent, and the starred model may spill layers to the CPU. Intel
@@ -171,7 +183,7 @@ function recommendLocalModels(hardware: HardwareProbe) {
       for (const group of groups) {
         const fitting = group.filter((id) => {
           const model = findLocalModel(id)
-          if (!model || !llamaRuntimeRuns(hardware, model.minimumLlamaBuild)) return false
+          if (!model || !llamaRuntimeRuns(hardware, model.minimumLlamaBuild, release)) return false
           const fit = fitLocalModel(model, hardware)
           return fit.available && (allowOffload || !fit.requiresCpuOffload)
         })
@@ -200,7 +212,7 @@ export async function listModelPickerItems(
   const unsupported = supportsLlamaCppTarget(hardware)
     ? undefined
     : unsupportedLlamaCppTargetMessage(hardware)
-  const { starred, groups } = recommendLocalModels(hardware)
+  const { starred, groups } = recommendLocalModels(hardware, options.llamaRelease)
   const recommendedModelIds = new Set(starred)
   // Starred rows first, then the preference order, so the first selectable row is the fallback
   // when nothing is starred; models outside the order keep their catalog position after them.
@@ -211,10 +223,12 @@ export async function listModelPickerItems(
   }
   const status = (key: string) =>
     options.loadStatus?.modelId === key ? { status: options.loadStatus.status } : {}
+  const added = options.addedModels ?? []
   const localItems = (
     await Promise.all(
-      LOCAL_MODELS.map(async (model): Promise<LocalPickerChoice | undefined> => {
-        if (!llamaRuntimeRuns(hardware, model.minimumLlamaBuild)) return undefined
+      [...LOCAL_MODELS, ...added].map(async (model): Promise<LocalPickerChoice | undefined> => {
+        if (!llamaRuntimeRuns(hardware, model.minimumLlamaBuild, options.llamaRelease))
+          return undefined
         const fit = fitLocalModel(model, hardware)
         const selected = fit.model
         const downloaded = await isLocalGgufDownloaded(selected, options.dataDirectory)
@@ -255,6 +269,7 @@ export async function listModelPickerItems(
           ...(fit.available ? { memoryBytes } : {}),
           downloaded,
           hasDownloadedPacking,
+          added: added.includes(model),
           cpuOffload: fit.available && fit.requiresCpuOffload,
           ...status(modelKey("local", selected.id)),
           active: currentLocalModel === selected.id,

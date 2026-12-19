@@ -5,7 +5,7 @@ import { homedir } from "node:os"
 import { basename, join } from "node:path"
 import { promisify } from "node:util"
 import { detectHardware, type HardwareProbe } from "../../src/inference/hardware.js"
-import { llamaRuntimeReleaseTag, pinnedLlamaCppAsset } from "../../src/inference/llama-binary.js"
+import { llamaCppAsset, llamaRuntimeReleaseTag } from "../../src/inference/llama-binary.js"
 import {
   LOCAL_MODELS,
   type LocalModelSpec,
@@ -97,7 +97,7 @@ async function installedBundle(target: HardwareProbe, roots: string[]) {
   const releaseTag = llamaRuntimeReleaseTag(target)
   let artifactSha256: string
   try {
-    const asset = pinnedLlamaCppAsset(target)
+    const asset = llamaCppAsset(target)
     artifactSha256 = asset.companion
       ? createHash("sha256").update(`${asset.sha256}:${asset.companion.sha256}`).digest("hex")
       : asset.sha256

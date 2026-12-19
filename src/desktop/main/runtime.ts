@@ -1131,6 +1131,8 @@ export class DesktopRuntime {
       pairModels: [...(discovery.ollama ?? []), ...(discovery.lmStudio ?? [])],
       serverModels,
       offline: this.app.offline,
+      addedModels: this.app.models.added,
+      llamaRelease: this.app.models.llama.release,
       loadStatus: this.app.models.load,
       loadedLocalModel: activeLocal
         ? { model: activeLocal.spec.id, contextLength: activeLocal.contextLength }
@@ -1159,6 +1161,8 @@ export class DesktopRuntime {
       (this.options.listPickerItems ?? listModelPickerItems)({
         currentModel: model?.id,
         currentProvider: model?.provider,
+        addedModels: this.app.models.added,
+        llamaRelease: this.app.models.llama.release,
         includeDownloadedUnavailable: true,
       }),
       ...keyed.map(({ provider, apiKey }) => list(provider, apiKey).catch(() => [])),
@@ -1342,6 +1346,32 @@ export class DesktopRuntime {
       this.#lastPickerItems = undefined
       this.#markStateDirty()
     })
+  }
+
+  getHuggingFaceModel(repo: string) {
+    return this.app.huggingFaceModel(repo)
+  }
+
+  addLocalModel(id: string): Promise<SessionOpResult> {
+    return attempt(async () => {
+      await this.app.addLocalModel(id)
+      this.#lastPickerItems = undefined
+    })
+  }
+
+  getLlamaCpp() {
+    return this.app.llamaCppStatus()
+  }
+
+  setLlamaCppBuild(build: "latest" | "tested"): Promise<SessionOpResult> {
+    return attempt(async () => {
+      await this.app.setLlamaCppBuild(build)
+      this.#lastPickerItems = undefined
+    })
+  }
+
+  setLlamaCppAutoUpdate(enabled: boolean) {
+    return this.app.setLlamaCppAutoUpdate(enabled)
   }
 
   listSkills(): Promise<SkillsSummary> {

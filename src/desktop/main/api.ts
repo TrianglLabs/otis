@@ -2,6 +2,8 @@ import type { LocalServerInputs } from "../../app/local-servers.js"
 import { isArtifactReference } from "../../artifacts/types.js"
 import { isOtherAgentId } from "../../core/context.js"
 import { isRecord } from "../../inference/errors.js"
+import { hubRepo, searchHubModels } from "../../inference/huggingface.js"
+import { ADDED_MODEL_PREFIX } from "../../inference/local-catalog.js"
 import { isHostedProvider, isServerProvider } from "../../inference/types.js"
 import {
   APP_ICONS,
@@ -381,6 +383,28 @@ export function desktopCall(runtime: DesktopRuntime) {
     deleteLocalModel: (id: unknown) => {
       if (typeof id !== "string") throw new Error("Invalid model id.")
       return runtime.deleteLocalModel(id)
+    },
+    searchHuggingFace: (query: unknown) => {
+      if (typeof query !== "string" || !query.trim()) throw new Error("Invalid search.")
+      return searchHubModels(query)
+    },
+    getHuggingFaceModel: (repo: unknown) => {
+      if (typeof repo !== "string" || hubRepo(repo) !== repo) throw new Error("Invalid repository.")
+      return runtime.getHuggingFaceModel(repo)
+    },
+    addLocalModel: (id: unknown) => {
+      if (typeof id !== "string" || !id.startsWith(ADDED_MODEL_PREFIX))
+        throw new Error("Invalid model id.")
+      return runtime.addLocalModel(id)
+    },
+    getLlamaCpp: () => runtime.getLlamaCpp(),
+    setLlamaCppBuild: (build: unknown) => {
+      if (build !== "latest" && build !== "tested") throw new Error("Invalid llama.cpp build.")
+      return runtime.setLlamaCppBuild(build)
+    },
+    setLlamaCppAutoUpdate: (enabled: unknown) => {
+      if (typeof enabled !== "boolean") throw new Error("Invalid auto-update flag.")
+      return runtime.setLlamaCppAutoUpdate(enabled)
     },
     listSkills: () => runtime.listSkills(),
     installSkills: (url: unknown) => {

@@ -146,7 +146,7 @@ export async function runHeadlessCommand(
     /** The hosted provider and its key once the model is known to need one. */
     let hosted: { provider: HostedProvider; apiKey: string } | undefined
     if (modelProvider === "local") {
-      const spec = findLocalModel(model)
+      const spec = findLocalModel(model, app.models.added)
       if (!spec) throw new Error(`Unknown local model: ${model}`)
       modelSupportsImageInput = spec.supportsImageInput
       const connected = await app.connectModel({

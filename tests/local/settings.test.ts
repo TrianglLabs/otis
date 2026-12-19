@@ -2,16 +2,19 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
+import type { LocalModelSpec } from "../../src/inference/local-catalog.js"
 import {
   clearSelectedModel,
   hostedApiKeys,
   initializeLocalSettings,
   loadLocalSettings,
   saveAchievementsSeen,
+  saveAddedModels,
   saveAlertSound,
   saveAppIcon,
   saveHostedApiKey,
   saveKeepAwake,
+  saveLlamaCpp,
   saveLocalServers,
   saveLocalThinking,
   saveOfflineFallback,
@@ -586,6 +589,68 @@ describe("local settings", () => {
     await writeFile(file, JSON.stringify({ version: 1, hiddenSkills: "review" }))
     await expect(loadLocalSettings({ file, env: {} })).rejects.toThrow(
       "hiddenSkills must be an array of strings",
+    )
+  })
+
+  it("keeps added Hugging Face models as pinned, and rejects one Otis did not write", async () => {
+    const file = join(await tempDirectory(), "config.json")
+    const added: LocalModelSpec = {
+      id: "hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M",
+      displayName: "Ornith-9B",
+      sourceModel: "unsloth/Ornith-9B-GGUF",
+      ggufRepo: "unsloth/Ornith-9B-GGUF",
+      ggufRevision: "c0ffee",
+      ggufFiles: [{ name: "Ornith-9B-Q4_K_M.gguf", size: 5_400_000_000, sha256: "a".repeat(64) }],
+      mmproj: { name: "mmproj-F16.gguf", size: 800_000_000, sha256: "b".repeat(64) },
+      quant: "Q4_K_M",
+      nativeContextLength: 262_144,
+      supportsImageInput: true,
+      attention: {
+        groups: [
+          { layers: 30, bytesPerTokenPerLayer: 2048, window: 1024 },
+          { layers: 6, bytesPerTokenPerLayer: 4096 },
+        ],
+      },
+      vocabSize: 151_936,
+      hiddenSize: 4096,
+    }
+    await saveAddedModels([added], { file })
+    expect((await loadLocalSettings({ file, env: {} })).addedModels).toEqual([added])
+    await saveAddedModels([], { file })
+    expect(JSON.parse(await readFile(file, "utf8")).addedModels).toBeUndefined()
+
+    const broken = [
+      [{ ...added, id: "unsloth/Ornith-9B-GGUF" }, "addedModels[0] is not what Otis wrote"],
+      [
+        { ...added, ggufFiles: [{ ...added.ggufFiles[0], sha256: "nope" }] },
+        "addedModels[0].ggufFiles[0] is not what Otis wrote",
+      ],
+      [{ ...added, attention: { groups: [{ layers: 0, bytesPerTokenPerLayer: 1 }] } }, "layers"],
+    ] as const
+    for (const [model, reason] of broken) {
+      await writeFile(file, JSON.stringify({ version: 1, addedModels: [model] }))
+      await expect(loadLocalSettings({ file, env: {} })).rejects.toThrow(reason)
+    }
+  })
+
+  it("keeps the llama.cpp build moved to and the auto-update switch, and clears them", async () => {
+    const file = join(await tempDirectory(), "config.json")
+    const release = {
+      tag: "b13518",
+      assets: {
+        "llama-b13518-bin-macos-arm64.tar.gz": { size: 18_000_000, sha256: "c".repeat(64) },
+      },
+    }
+    await saveLlamaCpp({ release, autoUpdate: true }, { file })
+    expect((await loadLocalSettings({ file, env: {} })).llamaCpp).toEqual({
+      release,
+      autoUpdate: true,
+    })
+    await saveLlamaCpp({ release: undefined, autoUpdate: undefined }, { file })
+    expect(JSON.parse(await readFile(file, "utf8")).llamaCpp).toBeUndefined()
+    await writeFile(file, JSON.stringify({ version: 1, llamaCpp: { release: { tag: "v1.2.0" } } }))
+    await expect(loadLocalSettings({ file, env: {} })).rejects.toThrow(
+      "llamaCpp.release is not a llama.cpp build",
     )
   })
 

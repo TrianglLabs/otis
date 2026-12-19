@@ -2,7 +2,13 @@ import { randomUUID } from "node:crypto"
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { describeError, isRecord, positiveInteger } from "../inference/errors.js"
-import { isLocalModelId } from "../inference/local-catalog.js"
+import type { LlamaCppRelease } from "../inference/llama-binary.js"
+import {
+  ADDED_MODEL_PREFIX,
+  isLocalModelId,
+  type LocalGgufFile,
+  type LocalModelSpec,
+} from "../inference/local-catalog.js"
 import {
   type LocalThinkingLevel,
   type LocalThinkingPreferences,
@@ -86,6 +92,13 @@ export type LocalSettings = Partial<Record<ServerProvider, ServerSettings>> & {
   offlineFallback?: boolean
   /** The last on-device model selected (managed local, oMLX, or custom), as a `modelKey`. */
   lastLocalModel?: string
+  /** GGUF models the user added from Hugging Face, each pinned like a curated one. */
+  addedModels?: LocalModelSpec[]
+  /**
+   * The llama.cpp build the user updated to, run instead of the pinned one, and whether Otis
+   * moves to the newest build when a local model loads.
+   */
+  llamaCpp?: { release?: LlamaCppRelease; autoUpdate?: boolean }
   localThinking?: LocalThinkingPreferences
   /**
    * When false, the chat side panel that lists delegated runs stays hidden. Omitted means shown.
@@ -412,6 +425,25 @@ export async function savePrimeTeamId(
   await updateSettings(options, (saved) => defined({ ...saved, primeintellectTeamId: teamId }))
 }
 
+export async function saveAddedModels(
+  addedModels: LocalModelSpec[],
+  options: SettingsFileOptions = {},
+) {
+  await updateSettings(options, (saved) =>
+    defined({ ...saved, addedModels: addedModels.length ? addedModels : undefined }),
+  )
+}
+
+export async function saveLlamaCpp(
+  llamaCpp: NonNullable<LocalSettings["llamaCpp"]>,
+  options: SettingsFileOptions = {},
+) {
+  const kept = defined(llamaCpp)
+  await updateSettings(options, (saved) =>
+    defined({ ...saved, llamaCpp: Object.keys(kept).length ? kept : undefined }),
+  )
+}
+
 export async function saveRemote(
   remote: LocalSettings["remote"],
   options: SettingsFileOptions = {},
@@ -651,6 +683,8 @@ async function readSettingsFile(options: SettingsFileOptions): Promise<SettingsF
     alertSound,
     offlineFallback,
     lastLocalModel: optionalString(value.lastLocalModel, "lastLocalModel"),
+    addedModels: parseAddedModels(value.addedModels),
+    llamaCpp: parseLlamaCpp(value.llamaCpp),
     subagentPanelVisible,
     workspacePanelWidths,
     achievementsSeen,
@@ -678,6 +712,91 @@ function parseProjects(value: unknown) {
     })
   }
   return projects
+}
+
+const SHA256 = /^[0-9a-f]{64}$/
+
+/** Added models as Otis wrote them; one edited out of shape fails the config, naming where. */
+function parseAddedModels(value: unknown) {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value)) throw new Error("Invalid Otis config: addedModels must be an array.")
+  return value.map((model, index): LocalModelSpec => {
+    const name = `addedModels[${index}]`
+    const fail = (field: string): never => {
+      throw new Error(`Invalid Otis config: ${name}${field} is not what Otis wrote.`)
+    }
+    if (!isRecord(model) || !isRecord(model.attention) || !Array.isArray(model.attention.groups))
+      return fail("")
+    const count = (key: string) => positiveInteger(model[key]) ?? fail(`.${key}`)
+    const file = (entry: unknown, at: string): LocalGgufFile =>
+      isRecord(entry) && typeof entry.sha256 === "string" && SHA256.test(entry.sha256)
+        ? {
+            name: parsedString(entry.name, `${name}${at}.name`),
+            sha256: entry.sha256,
+            size: positiveInteger(entry.size) ?? fail(`${at}.size`),
+          }
+        : fail(at)
+    const files = Array.isArray(model.ggufFiles) ? model.ggufFiles : []
+    const id = parsedString(model.id, `${name}.id`)
+    if (!id.startsWith(ADDED_MODEL_PREFIX) || !files.length) fail("")
+    return defined({
+      id,
+      displayName: parsedString(model.displayName, `${name}.displayName`),
+      sourceModel: parsedString(model.sourceModel, `${name}.sourceModel`),
+      ggufRepo: parsedString(model.ggufRepo, `${name}.ggufRepo`),
+      ggufRevision: parsedString(model.ggufRevision, `${name}.ggufRevision`),
+      ggufFiles: files.map((entry, at) => file(entry, `.ggufFiles[${at}]`)) as [
+        LocalGgufFile,
+        ...LocalGgufFile[],
+      ],
+      mmproj: model.mmproj === undefined ? undefined : file(model.mmproj, ".mmproj"),
+      quant: parsedString(model.quant, `${name}.quant`),
+      nativeContextLength: count("nativeContextLength"),
+      supportsImageInput: model.mmproj !== undefined,
+      attention: {
+        groups: model.attention.groups.map((group, at) => {
+          const where = `.attention.groups[${at}]`
+          if (!isRecord(group) || !(Number(group.bytesPerTokenPerLayer) > 0)) return fail(where)
+          return defined({
+            layers: positiveInteger(group.layers) ?? fail(`${where}.layers`),
+            bytesPerTokenPerLayer: Number(group.bytesPerTokenPerLayer),
+            window:
+              group.window === undefined
+                ? undefined
+                : (positiveInteger(group.window) ?? fail(`${where}.window`)),
+          })
+        }),
+      },
+      vocabSize: count("vocabSize"),
+      hiddenSize: count("hiddenSize"),
+    })
+  })
+}
+
+function parseLlamaCpp(value: unknown): LocalSettings["llamaCpp"] {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) throw new Error("Invalid Otis config: llamaCpp must be an object.")
+  const { release } = value
+  const verified = (asset: unknown) =>
+    isRecord(asset) &&
+    positiveInteger(asset.size) !== undefined &&
+    typeof asset.sha256 === "string" &&
+    SHA256.test(asset.sha256)
+  if (
+    release !== undefined &&
+    !(
+      isRecord(release) &&
+      typeof release.tag === "string" &&
+      /^b\d+$/.test(release.tag) &&
+      isRecord(release.assets) &&
+      Object.values(release.assets).every(verified)
+    )
+  )
+    throw new Error("Invalid Otis config: llamaCpp.release is not a llama.cpp build.")
+  return defined({
+    release: release as LlamaCppRelease | undefined,
+    autoUpdate: optionalBoolean(value.autoUpdate, "llamaCpp.autoUpdate"),
+  })
 }
 
 function writeSettingsFile(settings: SettingsFile, options: SettingsFileOptions) {

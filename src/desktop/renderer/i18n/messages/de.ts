@@ -173,7 +173,37 @@ export const de: Messages = {
     "Intelligence Index von Artificial Analysis, über OpenRouter, gegen den niedrigsten gelisteten Preis jedes Modells.",
   "settings.paretoGpqaSource":
     "GPQA-Diamond-Genauigkeit und Kosten pro Frage aus OpenRouters eigenen Läufen.",
-  "settings.compare": "Modellvergleich",
+  "settings.compare": "Vergleich",
+  "settings.huggingFace": "Hugging Face",
+  "settings.hubSearch": "Hugging Face durchsuchen oder Link einfügen",
+  "settings.hubSearching": "Hugging Face wird durchsucht…",
+  "settings.hubReading": "Jede Quantisierung wird für diesen Computer bemessen…",
+  "settings.hubNoResults": "Keine passenden GGUF-Modelle.",
+  "settings.hubPopularity": "{{downloads}} Downloads · {{likes}} Likes",
+  "settings.hubBack": "Zurück zu den Ergebnissen",
+  "settings.hubContext": "{{context}} Kontext",
+  "settings.hubRecommended": "Passt am besten",
+  "settings.hubDownload": "{{size}} Download",
+  "settings.hubFits": "läuft mit {{context}} Kontext in {{memory}}",
+  "settings.hubFitsOffload": "läuft mit {{context}} Kontext in {{memory}}, teils auf der CPU",
+  "settings.hubNeeds": "braucht {{memory}}, mehr als dieser Computer hat",
+  "settings.hubAdd": "Hinzufügen",
+  "settings.hubAdded": "Hinzugefügt",
+  "settings.hubNoTools":
+    "Die Chatvorlage dieses Modells nimmt keine Tools an, daher kann es die Tools von Otis nicht nutzen.",
+  "settings.hubNote":
+    "Modelle kommen direkt aus ihrem Hugging-Face-Repository, festgelegt auf dessen aktuelle Version, und jeder Download wird mit den Prüfsummen des Repositorys abgeglichen. Hinzugefügte Modelle erscheinen in der Modellauswahl, die sie herunterlädt. Wie gut ein Modell Tools nutzt, liegt am Modell.",
+  "settings.addedModels": "Hinzugefügte Modelle",
+  "settings.llamaBuild": "Build",
+  "settings.llamaTested": "{{build}}, mit dieser Otis-Version getestet",
+  "settings.llamaNewer": "{{build}}, neuer als das getestete {{tested}}",
+  "settings.llamaUseTested": "Getesteten Build verwenden",
+  "settings.llamaUpdate": "Auf {{build}} aktualisieren",
+  "settings.llamaAutoUpdate": "llama.cpp aktuell halten",
+  "settings.llamaAutoUpdateDetail":
+    "Wechselt zum neuesten Build, wenn ein lokales Modell zum ersten Mal lädt",
+  "settings.llamaNote":
+    "llama.cpp führt lokale Modelle aus. Neuere Builds unterstützen neuere Modellarchitekturen; jeder Download wird mit der Prüfsumme abgeglichen, die GitHub dafür veröffentlicht.",
   "settings.compareNoKey":
     "Modellbewertungen stammen aus den Benchmarks von OpenRouter. Füge unter Inferenz einen OpenRouter-Schlüssel hinzu, um Modelle zu vergleichen.",
   "settings.compareModel": "Modell",
