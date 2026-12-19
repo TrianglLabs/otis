@@ -156,6 +156,28 @@ describe("local settings", () => {
     })
     expect((await loadLocalSettings({ file, env: {} })).thinkingVisible).toBe(true)
   })
+  it("drops a retired model's or a withdrawn effort's thinking preference instead of failing", async () => {
+    const file = join(await tempDirectory(), "config.json")
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        localThinking: {
+          "openai/gpt-oss-20b": "high",
+          "Qwen/Qwen3.8-27B": "max",
+          "google/gemma-4-12B-it": "off",
+        },
+      }),
+      "utf8",
+    )
+    expect((await loadLocalSettings({ file, env: {} })).localThinking).toEqual({
+      "google/gemma-4-12B-it": "off",
+    })
+    await saveThinkingVisible(true, { file })
+    expect(JSON.parse(await readFile(file, "utf8")).localThinking).toEqual({
+      "google/gemma-4-12B-it": "off",
+    })
+  })
   it("seeds a private independent profile without replacing its later settings", async () => {
     const source = join(await tempDirectory(), "config.json")
     const file = join(await tempDirectory(), "dev", "config.json")
