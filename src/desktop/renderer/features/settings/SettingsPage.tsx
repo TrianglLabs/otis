@@ -1590,9 +1590,7 @@ function ModelDiscovery() {
                   <span>
                     {quant.quant}
                     {quant.recommended ? (
-                      <span className="settingsSkill-tag settingsHub-best">
-                        {t("settings.hubRecommended")}
-                      </span>
+                      <span className="accentBadge">{t("settings.hubRecommended")}</span>
                     ) : null}
                   </span>
                   <span className={`settingsRow-meta${quant.fits ? "" : " settingsHub-misfit"}`}>
@@ -1877,7 +1875,7 @@ function ModelComparison({ openrouter }: { openrouter: boolean }) {
                   <span className="settingsCompare-name">
                     {model.displayName}
                     {front.has(key) ? (
-                      <span className="paretoFront" data-tip={t("settings.paretoNote")}>
+                      <span className="accentBadge" data-tip={t("settings.paretoNote")}>
                         {t("models.paretoFront")}
                       </span>
                     ) : null}

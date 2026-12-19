@@ -36,6 +36,27 @@
   pointer-events: none;
 }
 
+/*
+ * A distinction beside a name, in the accent: a model best at its price, a quantization that
+ * fits best. One look wherever one is earned.
+ */
+.accentBadge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.accentBadge[data-tip] {
+  cursor: help;
+}
+
 /* Shared overlay scaffolding: the dimmed click-catcher behind modal dialogs and the centered panel's enter
    animation. Used by the model picker and the subagent trace view. */
 
