@@ -736,7 +736,7 @@ export function ModelCard({
               <div className="modelCard-author">
                 {card?.author ?? [vendor?.name, provider, released].filter(Boolean).join(" · ")}
                 {score?.front ? (
-                  <span className="paretoFront" data-tip={t("settings.paretoNote")}>
+                  <span className="accentBadge" data-tip={t("settings.paretoNote")}>
                     {t("models.paretoFront")}
                   </span>
                 ) : null}

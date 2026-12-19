@@ -642,15 +642,14 @@
  */
 /*
  * The providers head the list as the card's own tabs, set like the workspace rail's rather than
- * a second capsule strip under the page's: no track, the chosen one raised, each inset from the
- * card's corner with a concentric radius.
+ * a second capsule strip under the page's: no track, the chosen one raised, inset from the card's
+ * corner as the rail's are from its sheet.
  */
 .settingsModels-providers {
-  --provider-inset: 8px;
   display: flex;
   gap: 4px;
-  margin: 0 calc(var(--provider-inset) - 16px);
-  padding-top: var(--provider-inset);
+  margin: 0 -10px;
+  padding-top: 6px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -660,7 +659,7 @@
   height: 26px;
   padding: 0 10px;
   border: none;
-  border-radius: calc(var(--radius-lg) - var(--provider-inset));
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text-dim);
   font: inherit;
@@ -1052,11 +1051,6 @@ svg.settingsProvider-mark {
 
 .settingsHub-misfit {
   color: var(--pink);
-}
-
-.settingsSkill-tag.settingsHub-best {
-  border-color: var(--accent-line);
-  color: var(--accent);
 }
 
 /* Discover: the search, and under it the publishers to browse as quiet pills, like session chips. */
