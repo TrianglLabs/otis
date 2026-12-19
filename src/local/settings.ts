@@ -4,7 +4,9 @@ import { dirname, join, resolve } from "node:path"
 import { describeError, isRecord, positiveInteger } from "../inference/errors.js"
 import { isLocalModelId } from "../inference/local-catalog.js"
 import {
+  type LocalThinkingLevel,
   type LocalThinkingPreferences,
+  localThinkingCapability,
   validateLocalThinkingSelection,
 } from "../inference/local-thinking.js"
 import { normalizePairEndpoints, type PairEndpoints } from "../inference/pair.js"
@@ -555,8 +557,11 @@ async function readSettingsFile(options: SettingsFileOptions): Promise<SettingsF
     for (const [thinkingModel, level] of Object.entries(value.localThinking)) {
       if (typeof level !== "string")
         throw new Error("Invalid Otis config: invalid local thinking effort.")
-      validateLocalThinkingSelection(thinkingModel, level)
-      if (level !== "default") localThinking[thinkingModel] = level
+      // A model the catalog retired, or an effort it no longer offers, lapses rather than blocking
+      // the whole config; the next save drops it.
+      const effort = level as LocalThinkingLevel
+      if (localThinkingCapability(thinkingModel)?.levels.includes(effort))
+        localThinking[thinkingModel] = effort
     }
   }
   const thinkingVisible = optionalBoolean(value.thinkingVisible, "thinkingVisible")
