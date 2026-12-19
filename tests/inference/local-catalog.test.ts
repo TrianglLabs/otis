@@ -110,7 +110,7 @@ describe("local model catalog", () => {
     expect(findLocalModel("LiquidAI/LFM2.5-24B-A2B")).toMatchObject({
       sourceModel: "LiquidAI/LFM2.5-24B-A2B",
       ggufRepo: "LiquidAI/LFM2.5-24B-A2B-GGUF",
-      ggufRevision: "0912d33141f77e10705345a6732bfd83f0252fdc",
+      ggufRevision: "d790f111166905bfb36a81e12a403701ac23a1ca",
       ggufFiles: [
         {
           name: "LFM2.5-24B-A2B-QAD-Q4_0.gguf",

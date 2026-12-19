@@ -333,6 +333,8 @@ export const LOCAL_MODELS: readonly LocalModelSpec[] = [
       size: 614_194_208,
     },
     quant: "Q4_K",
+    // llama.cpp #33626.
+    minimumLlamaBuild: 12_969,
     // The 20B n-gram table, per_layer_token_embd at IQ4_NL, as the GGUF's tensor table sizes it.
     lazyBytes: 11_520_258_048,
     nativeContextLength: 1_048_576,
@@ -347,7 +349,7 @@ export const LOCAL_MODELS: readonly LocalModelSpec[] = [
     displayName: "LFM2.5 24B A2B",
     sourceModel: "LiquidAI/LFM2.5-24B-A2B",
     ggufRepo: "LiquidAI/LFM2.5-24B-A2B-GGUF",
-    ggufRevision: "0912d33141f77e10705345a6732bfd83f0252fdc",
+    ggufRevision: "d790f111166905bfb36a81e12a403701ac23a1ca",
     // Liquid's quantization-aware distillation checkpoint, trained to recover Q4_0's loss.
     ggufFiles: [
       {
@@ -414,6 +416,8 @@ export const LOCAL_MODELS: readonly LocalModelSpec[] = [
       size: 345_910_944,
     },
     quant: "IQ4_NL",
+    // llama.cpp #32694.
+    minimumLlamaBuild: 12_600,
     nativeContextLength: 1_048_576,
     supportsImageInput: true,
     // Layers 6-17 run three times and each pass keeps its own cache, so 48 layer applications
