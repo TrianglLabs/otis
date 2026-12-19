@@ -644,8 +644,9 @@
 .settingsModels-providers {
   display: flex;
   gap: 4px;
-  margin: 0 -10px;
-  padding-top: 6px;
+  /* Scrolling clips on every side, so the chosen tab's outline and shadow get room to show. */
+  margin: 0 -12px -4px;
+  padding: 6px 2px 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -877,8 +878,7 @@
 
 /* Provider forms */
 
-/* Rows that open something, a provider's form or a repository's quantizations, are quiet
-   buttons. */
+/* A repository's row opens its quantizations, a quiet button. */
 .settingsRow-expand {
   width: 100%;
   background: none;
@@ -1028,7 +1028,7 @@ svg.settingsProvider-mark {
   flex-shrink: 0;
 }
 
-/* A skill its author reserved for the user's /name, never offered to the model on its own. */
+/* A quiet tag after a name: a skill reserved for the user's /name, or a model from Hugging Face. */
 .settingsSkill-tag {
   margin-left: 8px;
   padding: 1px 7px;
