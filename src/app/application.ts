@@ -22,6 +22,7 @@ import {
   type HubRepo,
   hubCommit,
   hubModel,
+  hubName,
   searchHubModels,
 } from "../inference/huggingface.js"
 import { validateImageAttachments } from "../inference/images.js"
@@ -1800,8 +1801,6 @@ export class Application {
       .enqueueSelection(async (queued): Promise<SelectionResult> => {
         const signal = options.signal ? AbortSignal.any([queued, options.signal]) : queued
         if (signal.aborted) return SUPERSEDED
-        // A model still downloading, or updating, is chosen as it is once that ends.
-        if (target.provider === "local") await this.#downloads.get(target.id)?.done
         const current = runtime.selection?.model
         const active = choice
           ? choice.active
@@ -2149,16 +2148,18 @@ Write the note in two to four sentences: what the phrase means in this answer, a
     const models = this.models
     if (this.#deleting || this.anyBusy || models.selecting)
       throw new Error("Finish the current work before deleting a model.")
-    const spec = findLocalModel(modelId, models.added)
-    if (!spec) throw new Error("That model is not in the local catalog.")
+    const found = findLocalModel(modelId, models.added)
+    if (!found) throw new Error("That model is not in the local catalog.")
     this.#deleting = true
     try {
       const deleted = await models.enqueueSelection(async () => {
-        // A download in flight stops first, and its partial files go with the rest.
-        const download = this.#downloads.get(spec.id)
+        // A download in flight stops first, its files going with the rest; an update that
+        // finished meanwhile is the model now.
+        const download = this.#downloads.get(modelId)
         download?.abort.abort()
         await download?.done
-        this.#downloads.delete(spec.id)
+        const spec = findLocalModel(modelId, models.added) ?? found
+        const others = models.added.filter((model) => model.id !== modelId)
         const users = this.#runtimes.filter(
           (runtime) =>
             runtime.selection?.model.provider === "local" && runtime.selection.model.id === spec.id,
@@ -2174,7 +2175,9 @@ Write the note in two to four sentences: what the phrase means in this answer, a
             settingsCleared = true
           }
           if (active || deletingLast) await models.stopLocal()
-          await deleteLocalGguf(spec, undefined, models.added)
+          await deleteLocalGguf(spec, undefined, others)
+          if (download) await deleteLocalGguf(download.spec, undefined, others)
+          this.#downloads.delete(modelId)
         } catch (error) {
           let failure = error
           if (settingsCleared) {
@@ -2192,8 +2195,7 @@ Write the note in two to four sentences: what the phrase means in this answer, a
         }
         for (const runtime of users) runtime.selection = undefined
         // An added model goes with its files.
-        if (models.added.includes(spec))
-          await this.#saveAddedModels(models.added.filter((model) => model !== spec))
+        if (others.length < models.added.length) await this.#saveAddedModels(others)
         if (active) {
           models.cancelPrepare()
           models.setState("unconfigured")
@@ -2276,11 +2278,7 @@ Write the note in two to four sentences: what the phrase means in this answer, a
       searchHubModels({}),
       ...HUB_PUBLISHERS.map((author) => searchHubModels({ author, limit: 12 })),
     ])
-    const model = (repo: string) =>
-      repo
-        .slice(repo.indexOf("/") + 1)
-        .replace(/[-_.]GGUF$/i, "")
-        .toLowerCase()
+    const model = (repo: string) => hubName(repo).toLowerCase()
     const seen = new Set(LOCAL_MODELS.map((spec) => model(spec.ggufRepo)))
     const recommended = published
       .flat()
@@ -2302,17 +2300,20 @@ Write the note in two to four sentences: what the phrase means in this answer, a
   /**
    * Adds a quantization from Hugging Face to the local models, pinned to the repository's current
    * commit, and downloads it in the background, its progress in `modelDownloads`. Adding one again
-   * retries a download an error stopped, or updates a downloaded one to the newest commit: the
-   * new pin replaces the old once its files are here, so the old one serves meanwhile.
+   * retries a download an error stopped, or updates a downloaded one to the newest commit. An
+   * update's files land beside the old ones, which serve until the new pin replaces them.
    */
   async addLocalModel(id: string) {
+    if (this.#deleting) throw new Error("Finish the current work before adding a model.")
     if (this.#downloads.get(id)?.status.kind === "progress") return
     const repo = id.slice(ADDED_MODEL_PREFIX.length, id.lastIndexOf(":"))
     const spec = (await hubModel(repo)).quants.find((quant) => quant.id === id)
     if (!spec) throw new Error("The repository no longer publishes that quantization.")
     const previous = findLocalModel(id, this.models.added)
-    const update = previous !== undefined && (await isLocalGgufDownloaded(previous))
-    // Windows cannot replace a file llama-server holds open.
+    // The version an update replaces, once the new one is here.
+    const old = previous && (await isLocalGgufDownloaded(previous)) ? previous : undefined
+    const update = old !== undefined
+    // Windows cannot remove the old files while llama-server holds them open.
     if (update && process.platform === "win32" && this.models.activeLocal?.spec.id === id)
       throw new Error("Switch to another model before updating this one.")
     const pin = () =>
@@ -2324,47 +2325,47 @@ Write the note in two to four sentences: what the phrase means in this answer, a
     const status = localLoadStatus({ phase: "download", percent: 0 })
     const download = { status, abort, spec, update, done: Promise.resolve() }
     this.#downloads.set(id, download)
-    const settle = () => {
-      if (this.#downloads.get(id) === download) this.#downloads.delete(id)
-    }
-    download.done = ensureLocalGguf(spec, {
-      signal: abort.signal,
-      onProgress: (progress) => {
-        download.status = localLoadStatus(progress)
+    // A stopped download is left to whatever stopped it, which clears it once it has cleaned up.
+    download.done = (async () => {
+      try {
+        await ensureLocalGguf(spec, {
+          signal: abort.signal,
+          onProgress: (progress) => {
+            download.status = localLoadStatus(progress)
+            this.#notify({ type: "status" })
+          },
+        })
+        if (old) {
+          await pin()
+          await deleteLocalGguf(old, undefined, this.models.added)
+        }
+        if (this.#downloads.get(id) === download) this.#downloads.delete(id)
+      } catch (error) {
+        if (!abort.signal.aborted) download.status = { kind: "error", label: describeError(error) }
+      } finally {
         this.#notify({ type: "status" })
-      },
-    })
-      .then(async () => {
-        if (update) await pin()
-      })
-      .then(settle, (error) => {
-        if (abort.signal.aborted) settle()
-        else download.status = { kind: "error", label: describeError(error) }
-      })
-      .finally(() => this.#notify({ type: "status" }))
+      }
+    })()
     this.#notify({ type: "status" })
   }
 
   /**
-   * Stops a model's download. A new model goes with its partial files. An update leaves the model
-   * as it was, unless it stopped while replacing the old files; then it takes the new pin, so its
-   * next download picks up where this one stopped.
+   * Stops a model's download. A new model goes with its partial files; an update leaves the model
+   * as it was, without the new files.
    */
   async cancelModelDownload(id: string) {
     const download = this.#downloads.get(id)
     if (!download) return
     download.abort.abort()
     await download.done
-    this.#downloads.delete(id)
-    const pinned = findLocalModel(id, this.models.added)
-    if (!pinned) return this.#notify({ type: "status" })
-    const others = this.models.added.filter((model) => model !== pinned)
-    if (!download.update) {
-      await deleteLocalGguf(pinned, undefined, others)
+    const others = this.models.added.filter((model) => model.id !== id)
+    if (download.update) await deleteLocalGguf(download.spec, undefined, this.models.added)
+    else {
+      await deleteLocalGguf(download.spec, undefined, others)
       await this.#saveAddedModels(others)
-    } else if (!(await isLocalGgufDownloaded(pinned)))
-      await this.#saveAddedModels([...others, download.spec])
-    else this.#notify({ type: "status" })
+    }
+    if (this.#downloads.get(id) === download) this.#downloads.delete(id)
+    this.#notify({ type: "status" })
   }
 
   /**
@@ -2372,7 +2373,9 @@ Write the note in two to four sentences: what the phrase means in this answer, a
    * repository still at the pinned commit costs one small request; one out of reach is skipped.
    */
   async localModelUpdates(): Promise<string[]> {
-    const added = this.models.added.filter((spec) => !this.#downloads.has(spec.id))
+    // One that failed is offered again; one downloading is not asked about.
+    const downloading = (id: string) => this.#downloads.get(id)?.status.kind === "progress"
+    const added = this.models.added.filter((spec) => !downloading(spec.id))
     const downloaded = await Promise.all(added.map((spec) => isLocalGgufDownloaded(spec)))
     const pinned = added.filter((_, index) => downloaded[index])
     const repos = [...new Set(pinned.map((spec) => spec.ggufRepo))]
@@ -2416,8 +2419,9 @@ Write the note in two to four sentences: what the phrase means in this answer, a
 
   /**
    * Moves local models to the newest llama.cpp build, or back to the tested one, in the selection
-   * queue so no load starts meanwhile. The build is downloaded and verified first, so a failure
-   * changes nothing; a local model being served then restarts on it.
+   * queue so no load starts meanwhile. The build is downloaded and verified first, so a failed
+   * download changes nothing; a local model being served then restarts on it, and a restart that
+   * fails leaves the new build saved and the error to the caller.
    */
   async setLlamaCppBuild(build: "latest" | "tested") {
     const models = this.models
@@ -2435,8 +2439,7 @@ Write the note in two to four sentences: what the phrase means in this answer, a
         llama.release = previous
         throw error
       }
-      const autoUpdate = models.llamaAutoUpdate || undefined
-      await saveLlamaCpp({ release: llama.release, autoUpdate })
+      await saveLlamaCpp({ release: llama.release })
       if (models.activeLocal) await models.restorePrevious(models.activeLocal, undefined, signal)
       return true
     })
@@ -2445,7 +2448,8 @@ Write the note in two to four sentences: what the phrase means in this answer, a
 
   async setLlamaCppAutoUpdate(enabled: boolean) {
     this.models.llamaAutoUpdate = enabled
-    await saveLlamaCpp({ release: this.models.llama.release, autoUpdate: enabled || undefined })
+    // The build stays as saved: one being installed is saved once it is.
+    await saveLlamaCpp({ autoUpdate: enabled })
   }
 
   /** Disposes every runtime (turns stopped, locks released), then stops the models. */

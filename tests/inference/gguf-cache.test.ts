@@ -164,7 +164,7 @@ describe("local GGUF cache", () => {
     )
     await expect(
       readFile(join(directory, "models", "tiny-mmproj.gguf.otis.json"), "utf8").then(JSON.parse),
-    ).resolves.toMatchObject({ model: model.id, revision: "feedface" })
+    ).resolves.toEqual({ version: 1, sha256: model.mmproj?.sha256, size: projector.byteLength })
     expect(await isLocalGgufDownloaded(model, directory)).toBe(true)
     // The same weights without their projector are not a complete download.
     await rm(join(directory, "models", "tiny-mmproj.gguf"))
@@ -200,7 +200,9 @@ describe("local GGUF cache", () => {
     await ensureLocalGguf(model, { dataDirectory: directory, fetch: fetchImpl })
 
     expect(fetchImpl).not.toHaveBeenCalled()
-    await expect(readFile(`${dest}.otis.json`, "utf8")).resolves.toContain(model.ggufRevision)
+    await expect(readFile(`${dest}.otis.json`, "utf8")).resolves.toContain(
+      model.ggufFiles[0].sha256,
+    )
     // Hashing a cached file is reported as verification, ending before the completion mark.
     expect(progress).toEqual([
       { phase: "verifying", percent: 100 },
@@ -672,6 +674,43 @@ describe("local GGUF cache", () => {
     await expect(isLocalGgufDownloaded(model, directory)).resolves.toBe(false)
     await expect(stat(paths[0])).rejects.toMatchObject({ code: "ENOENT" })
     await expect(stat(paths[1])).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
+  it("keeps an added model's versions apart, and its quantizations' projector shared", async () => {
+    const directory = await tempDir()
+    const digest = (body: Uint8Array) => createHash("sha256").update(body).digest("hex")
+    const projector = new Uint8Array([9, 9])
+    const added = (quant: string, weights: Uint8Array): LocalModelSpec => ({
+      ...catalogModel(),
+      id: `hf.co/owner/Ornith-GGUF:${quant}`,
+      ggufRepo: "owner/Ornith-GGUF",
+      ggufRevision: "c0ffee",
+      ggufFiles: [{ name: `Ornith-${quant}.gguf`, size: weights.length, sha256: digest(weights) }],
+      mmproj: { name: "mmproj-F16.gguf", size: projector.length, sha256: digest(projector) },
+    })
+    const bodies = new Map<string, Uint8Array>()
+    const fetchImpl = (async (input: RequestInfo | URL) =>
+      new Response(Buffer.from(bodies.get(basename(String(input))) ?? []))) as typeof fetch
+    const get = async (model: LocalModelSpec, weights: Uint8Array) => {
+      bodies.set(model.ggufFiles[0].name, weights)
+      bodies.set("mmproj-F16.gguf", projector)
+      return ensureLocalGguf(model, { dataDirectory: directory, fetch: fetchImpl })
+    }
+    const q4 = added("Q4_K_M", new Uint8Array([1]))
+    const q8 = added("Q8_0", new Uint8Array([2, 2]))
+    const oldPath = await get(q4, new Uint8Array([1]))
+    await get(q8, new Uint8Array([2, 2]))
+    // Q4_K_M's file changes under its old name: the update lands beside the version in use.
+    const updated = added("Q4_K_M", new Uint8Array([3]))
+    const newPath = await get(updated, new Uint8Array([3]))
+    expect(newPath).not.toBe(oldPath)
+    await expect(readFile(oldPath)).resolves.toEqual(Buffer.from([1]))
+    // The old version goes, but not the projector the new one and Q8_0 still use.
+    await deleteLocalGguf(q4, directory, [updated, q8])
+    await expect(stat(oldPath)).rejects.toMatchObject({ code: "ENOENT" })
+    await expect(isLocalGgufDownloaded(updated, directory)).resolves.toBe(true)
+    await expect(isLocalGgufDownloaded(q8, directory)).resolves.toBe(true)
+    expect(localMmprojPath(updated, directory)).toBe(localMmprojPath(q8, directory))
   })
 
   it("replaces no shard of a split GGUF until every new one is verified", async () => {

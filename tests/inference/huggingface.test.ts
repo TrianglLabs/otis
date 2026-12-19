@@ -169,6 +169,10 @@ describe("Hugging Face repositories", () => {
       "unsloth/Ornith-9B-GGUF",
     )
     expect(hubRepo("ornith 9b")).toBeUndefined()
+    // Dots alone would walk Hugging Face's API path.
+    expect(hubRepo("x/..")).toBeUndefined()
+    expect(hubRepo("../..")).toBeUndefined()
+    expect(hubRepo("owner/v1.5")).toBe("owner/v1.5")
   })
 
   it("searches GGUF repositories by downloads, with what Hugging Face reads from their files", async () => {
@@ -289,6 +293,7 @@ describe("Hugging Face repositories", () => {
           file("mmproj-F32.gguf", 1.6e9, 5),
           file("mmproj-F16.gguf", 0.8e9, 6),
           file("mtp-Ornith-9B-Q8_0.gguf", 0.4e9, 7),
+          file("Ornith-9B.imatrix.gguf", 0.01e9, 8),
           { type: "file", path: "README.md", size: 10 },
         ])
       const end = Number(headers.get("range")?.split("-")[1])

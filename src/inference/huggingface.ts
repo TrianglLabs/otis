@@ -43,15 +43,21 @@ export type HubRepo = {
  */
 export type HubModel = { repo: string; quants: LocalModelSpec[]; templateTakesTools?: boolean }
 
-type HubOptions = { env?: NodeJS.ProcessEnv; fetch?: typeof fetch; signal?: AbortSignal }
+type HubOptions = { env?: NodeJS.ProcessEnv; fetch?: typeof fetch }
 
 /** `owner/name` from a repository id, `hf.co/` name, or Hugging Face link; none for other text. */
 export function hubRepo(input: string) {
-  const match =
+  const repo =
     /^(?:https?:\/\/)?(?:huggingface\.co\/|hf\.co\/)?([\w.-]+\/[\w.-]+?)(?:[/:?#].*)?$/.exec(
       input.trim(),
-    )
-  return match?.[1]
+    )?.[1]
+  // A name of dots alone would walk the API's path instead of naming a repository.
+  return repo && !/(^|\/)\.+(\/|$)/.test(repo) ? repo : undefined
+}
+
+/** A repository's model, without its publisher or GGUF suffix: `Ornith-9B`. */
+export function hubName(repo: string) {
+  return repo.slice(repo.indexOf("/") + 1).replace(/[-_.]GGUF$/i, "")
 }
 
 /**
@@ -132,10 +138,10 @@ export async function hubModel(repo: string, options: HubOptions = {}): Promise<
     .filter(projector)
     .sort((a, b) => preference(a) - preference(b) || a.size - b.size)[0]
   // A quantization is its files without the split numbering. Draft models for speculative
-  // decoding ride along in some repositories; they are not models.
+  // decoding and importance matrices ride along in some repositories; they are not models.
   const stems = new Map<string, LocalGgufFile[]>()
   for (const file of files) {
-    if (projector(file) || /^mtp-/i.test(base(file))) continue
+    if (projector(file) || /^mtp-|imatrix/i.test(base(file))) continue
     const stem = file.name.slice(0, -".gguf".length).replace(SPLIT_SUFFIX, "")
     stems.set(stem, [...(stems.get(stem) ?? []), file])
   }
@@ -240,8 +246,10 @@ export async function hubModel(repo: string, options: HubOptions = {}): Promise<
       if (error !== TRUNCATED) throw error
     }
     const has = (key: string) => get(key) !== undefined
+    // Without the head count every layer would look cacheless, and the fit far too generous.
     const vocabulary = has("vocab_size") || metadata.has("tokenizer.ggml.tokens")
-    if (vocabulary && has("block_count") && has("embedding_length") && has("context_length")) break
+    const shape = ["block_count", "embedding_length", "context_length", "attention.head_count"]
+    if (vocabulary && shape.every(has)) break
     if (buffer.byteLength < bytes || bytes >= HEADER_LIMIT_BYTES)
       throw new Error(`Otis could not read the model's architecture from ${file}.`)
   }
@@ -301,7 +309,7 @@ export async function hubModel(repo: string, options: HubOptions = {}): Promise<
     hiddenSize,
   }
 
-  const name = info.id.slice(info.id.indexOf("/") + 1).replace(/[-_.]GGUF$/i, "")
+  const name = hubName(info.id)
   const labels = packings.map(
     ({ stem }) => QUANT.exec(stem)?.[0] ?? stem.slice(stem.lastIndexOf("/") + 1),
   )
@@ -339,14 +347,14 @@ export function hubHeaders(env: NodeJS.ProcessEnv): Record<string, string> {
 async function hub(path: string, options: HubOptions, headers: Record<string, string> = {}) {
   const response = await (options.fetch ?? fetch)(`${HUB}${path}`, {
     headers: { ...hubHeaders(options.env ?? process.env), ...headers },
-    signal: options.signal,
     redirect: "follow",
   })
-  // Hugging Face answers 401 for a repository that does not exist as well as a gated one.
+  // Hugging Face answers 401 for a repository that does not exist as well as a gated one, and
+  // for any repository when the token is expired.
   if (response.status === 401 || response.status === 403 || response.status === 404)
     throw new Error(
       "Hugging Face has no public model by that name. A gated or private one needs HF_TOKEN set " +
-        "to a token that can read it.",
+        "to a token that can read it; a token set but expired fails for every model.",
     )
   if (!response.ok) throw new Error(`Hugging Face could not answer (HTTP ${response.status}).`)
   return response

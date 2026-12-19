@@ -3567,7 +3567,10 @@ class DemoRuntime implements DesktopApi {
         ...DEMO_MODELS.filter(
           (item): item is LocalPickerChoice => item.provider === "local" && item.available,
         ),
-        ...this.#added,
+        ...this.#added.map((item) => ({
+          ...item,
+          downloaded: this.#downloadedLocalIds.has(item.id),
+        })),
       ],
       ...Object.fromEntries(
         HOSTED_PROVIDERS.filter((provider) => this.#state.hostedConfigured[provider]).map(
@@ -3674,7 +3677,7 @@ class DemoRuntime implements DesktopApi {
     const query = (filter.query ?? "")
       .trim()
       .replace(/^(?:https?:\/\/)?(?:huggingface\.co|hf\.co)\//, "")
-      .replace(/[?#:].*$/, "")
+      .replace(/^([\w.-]+\/[\w.-]+)[/?#:].*$/, "$1")
     const words = query.toLowerCase().split(/[\s/]+/)
     const found = DEMO_HUB_REPOS.filter(
       (repo) =>
@@ -3701,6 +3704,8 @@ class DemoRuntime implements DesktopApi {
   }
 
   async addLocalModel(id: string): Promise<SessionOpResult> {
+    // One already downloading goes on, as the real one does.
+    if (this.#downloadTimers.has(id)) return { ok: true }
     if (!this.#downloadedLocalIds.has(id))
       this.#added = [...this.#added.filter((item) => item.id !== id), demoAddedChoice(id)]
     // Downloads at a pace that shows the ring filling, as the real one does.
@@ -3759,8 +3764,9 @@ class DemoRuntime implements DesktopApi {
     return { ok: true }
   }
 
-  async setLlamaCppAutoUpdate(enabled: boolean): Promise<void> {
+  async setLlamaCppAutoUpdate(enabled: boolean): Promise<SessionOpResult> {
     this.#llamaCpp = { ...this.#llamaCpp, autoUpdate: enabled }
+    return { ok: true }
   }
 
   async cancelModelSelection() {

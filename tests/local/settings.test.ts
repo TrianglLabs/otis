@@ -657,7 +657,13 @@ describe("local settings", () => {
       release,
       autoUpdate: true,
     })
-    await saveLlamaCpp({ release: undefined, autoUpdate: undefined }, { file })
+    // Each changes alone, leaving the other as saved.
+    await saveLlamaCpp({ autoUpdate: false }, { file })
+    expect((await loadLocalSettings({ file, env: {} })).llamaCpp).toEqual({ release })
+    await saveLlamaCpp({ autoUpdate: true }, { file })
+    await saveLlamaCpp({ release: undefined }, { file })
+    expect((await loadLocalSettings({ file, env: {} })).llamaCpp).toEqual({ autoUpdate: true })
+    await saveLlamaCpp({ autoUpdate: false }, { file })
     expect(JSON.parse(await readFile(file, "utf8")).llamaCpp).toBeUndefined()
     await writeFile(file, JSON.stringify({ version: 1, llamaCpp: { release: { tag: "v1.2.0" } } }))
     await expect(loadLocalSettings({ file, env: {} })).rejects.toThrow(

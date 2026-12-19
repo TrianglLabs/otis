@@ -49,14 +49,16 @@ function modelCacheRoot(dataDirectory?: string) {
 }
 
 /**
- * Where a file is cached: a curated one by its name, an added one under its repository, since
- * any two repositories may publish files of the same name.
+ * Where a file is cached: a curated one by its name; an added one under its repository and its
+ * checksum, since two repositories may publish files of one name and a repository may publish a
+ * file's new version under the old one. An update so downloads beside the version it replaces,
+ * and two quantizations share a projector only while its bytes are the same.
  */
 function localGgufPath(model: LocalModelSpec, file: LocalGgufFile, dataDirectory?: string) {
   const root = modelCacheRoot(dataDirectory)
-  return model.id.startsWith(ADDED_MODEL_PREFIX)
-    ? join(root, "huggingface", model.ggufRepo, file.name)
-    : join(root, file.name)
+  if (!model.id.startsWith(ADDED_MODEL_PREFIX)) return join(root, file.name)
+  const version = normalizedSha256(file.sha256).slice(0, 12)
+  return join(root, "huggingface", model.ggufRepo, version, file.name)
 }
 
 function localGgufPaths(model: LocalModelSpec, dataDirectory?: string) {
@@ -123,19 +125,16 @@ export async function removeRetiredLocalModels(dataDirectory?: string) {
 }
 
 /**
- * Removes a model's files, every packing's, except a file one of `kept` also uses: two
- * quantizations from one repository share its projector.
+ * Removes a model's files, every packing's, with their partial downloads, except a file one of
+ * `kept` also uses: two quantizations from one repository share its projector, and an update the
+ * files it did not change.
  */
 export async function deleteLocalGguf(
   model: LocalModelSpec,
   dataDirectory?: string,
   kept: readonly LocalModelSpec[] = [],
 ) {
-  const shared = new Set(
-    kept
-      .filter((other) => other.id !== model.id)
-      .flatMap((other) => localGgufPaths(other, dataDirectory)),
-  )
+  const shared = new Set(kept.flatMap((other) => localGgufPaths(other, dataDirectory)))
   const destinations = localModelPackings(model)
     .flatMap((packing) => localGgufPaths(packing, dataDirectory))
     .filter((dest) => !shared.has(dest))
@@ -209,8 +208,8 @@ export async function cloneLocalGguf(
         if (!(await hasPinnedFileSize(temporary, file.size))) continue
         await link(temporary, dest)
         const sha256 = normalizedSha256(file.sha256)
-        if (await hasMatchingManifest(sources[index], model, file, sha256)) {
-          await writeGgufManifest(dest, model, file, sha256)
+        if (await hasMatchingManifest(sources[index], file, sha256)) {
+          await writeGgufManifest(dest, file, sha256)
         }
         // Without a matching manifest, the usual load path verifies the clone's hash before
         // using it.
@@ -253,7 +252,13 @@ export async function ensureLocalGguf(model: LocalModelSpec, options: DownloadGg
       options.onProgress?.({ phase, percent })
     }
     // Verify every file first so the space check counts only bytes still to download.
-    const pending: Array<{ dest: string; partial: string; resumedBytes: number }> = []
+    const pending: Array<{
+      dest: string
+      file: LocalGgufFile
+      sha256: string
+      partial: string
+      resumedBytes: number
+    }> = []
     let checkedBytes = 0
     for (const [index, pinnedFile] of files.entries()) {
       const dest = destinations[index]
@@ -262,9 +267,9 @@ export async function ensureLocalGguf(model: LocalModelSpec, options: DownloadGg
       const verifying = (hashed: number) => report("verifying", checked + hashed)
       checkedBytes += pinnedFile.size
       let verified = await hasPinnedFileSize(dest, pinnedFile.size)
-      if (verified && !(await hasMatchingManifest(dest, model, pinnedFile, expectedSha256))) {
+      if (verified && !(await hasMatchingManifest(dest, pinnedFile, expectedSha256))) {
         verified = (await sha256File(dest, verifying)) === expectedSha256
-        if (verified) await writeGgufManifest(dest, model, pinnedFile, expectedSha256)
+        if (verified) await writeGgufManifest(dest, pinnedFile, expectedSha256)
       }
       if (verified) continue
       const partial = partialPath(dest)
@@ -284,12 +289,9 @@ export async function ensureLocalGguf(model: LocalModelSpec, options: DownloadGg
       } catch (error) {
         if (!isNotFound(error)) throw error
       }
-      pending.push({ dest, partial, resumedBytes })
+      pending.push({ dest, file: pinnedFile, sha256: expectedSha256, partial, resumedBytes })
     }
-    const neededBytes = pending.reduce(
-      (sum, { dest, resumedBytes }) => sum + files[destinations.indexOf(dest)].size - resumedBytes,
-      0,
-    )
+    const neededBytes = pending.reduce((sum, work) => sum + work.file.size - work.resumedBytes, 0)
     if (neededBytes > 0) {
       const directory = dirname(destinations[0])
       const space = await (options.statfs ?? statfs)(directory)
@@ -303,47 +305,42 @@ export async function ensureLocalGguf(model: LocalModelSpec, options: DownloadGg
       }
     }
 
-    let completedBytes = 0
-    for (const [index, pinnedFile] of files.entries()) {
-      const dest = destinations[index]
-      const work = pending.find((entry) => entry.dest === dest)
-      if (work) {
-        const expectedSha256 = normalizedSha256(pinnedFile.sha256)
-        // A CDN that drops or stalls a multi-gigabyte transfer gets another go from the bytes
-        // that arrived; anything else about the response is final.
-        for (let attempt = 1; work.resumedBytes !== pinnedFile.size; attempt += 1) {
-          try {
-            await downloadGgufFile(
-              model,
-              pinnedFile,
-              work.partial,
-              work.resumedBytes,
-              expectedSha256,
-              options,
-              (phase, fileBytes) => report(phase, completedBytes + fileBytes),
-            )
-            break
-          } catch (error) {
-            if (!(error instanceof RetryableDownloadError)) throw error
-            if (attempt >= DOWNLOAD_ATTEMPTS)
-              throw new Error(`Could not download ${model.displayName}: ${error.message}`)
-            work.resumedBytes = await stat(work.partial).then(
-              (info) => info.size,
-              () => 0,
-            )
-            await delay(DOWNLOAD_RETRY_BASE_MS * attempt, undefined, { signal: options.signal })
-          }
+    // Progress counts the files already here as done.
+    let completedBytes = pending.reduce((sum, work) => sum - work.file.size, totalBytes)
+    for (const work of pending) {
+      // A CDN that drops or stalls a multi-gigabyte transfer gets another go from the bytes
+      // that arrived; anything else about the response is final.
+      for (let attempt = 1; work.resumedBytes !== work.file.size; attempt += 1) {
+        try {
+          await downloadGgufFile(
+            model,
+            work.file,
+            work.partial,
+            work.resumedBytes,
+            work.sha256,
+            options,
+            (phase, fileBytes) => report(phase, completedBytes + fileBytes),
+          )
+          break
+        } catch (error) {
+          if (!(error instanceof RetryableDownloadError)) throw error
+          if (attempt >= DOWNLOAD_ATTEMPTS)
+            throw new Error(`Could not download ${model.displayName}: ${error.message}`)
+          work.resumedBytes = await stat(work.partial).then(
+            (info) => info.size,
+            () => 0,
+          )
+          await delay(DOWNLOAD_RETRY_BASE_MS * attempt, undefined, { signal: options.signal })
         }
       }
-      completedBytes += pinnedFile.size
+      completedBytes += work.file.size
       report("download", completedBytes)
     }
-    // Every part verified before any replaces its file, so an update stopped partway leaves the
-    // version it would replace whole.
-    for (const { dest, partial } of pending) {
-      const pinnedFile = files[destinations.indexOf(dest)]
+    // Every part verified before any is put in place, so a download stopped partway never leaves
+    // a mix of versions under one name, as a curated model's new revision would.
+    for (const { dest, file, sha256, partial } of pending) {
       await rename(partial, dest)
-      await writeGgufManifest(dest, model, pinnedFile, normalizedSha256(pinnedFile.sha256))
+      await writeGgufManifest(dest, file, sha256)
     }
     if (lastReport !== "download:100") options.onProgress?.({ phase: "download", percent: 100 })
     return destinations[0]
@@ -495,19 +492,17 @@ async function hasPinnedFileSize(path: string, expectedBytes: number) {
   }
 }
 
-async function hasMatchingManifest(
-  dest: string,
-  model: LocalModelSpec,
-  pinnedFile: LocalGgufFile,
-  expectedSha256: string,
-) {
+/**
+ * Whether the file was verified against this checksum, so loading it again skips the hash. The
+ * bytes are what is checked, whichever model or revision pinned them: two quantizations share a
+ * projector, each pinned at its own commit.
+ */
+async function hasMatchingManifest(dest: string, pinnedFile: LocalGgufFile, sha256: string) {
   try {
     const value = JSON.parse(await readFile(manifestPath(dest), "utf8")) as Record<string, unknown>
     return (
       value.version === GGUF_MANIFEST_VERSION &&
-      value.model === model.id &&
-      value.revision === localFileSource(model, pinnedFile).revision &&
-      value.sha256 === expectedSha256 &&
+      value.sha256 === sha256 &&
       value.size === pinnedFile.size
     )
   } catch {
@@ -515,21 +510,10 @@ async function hasMatchingManifest(
   }
 }
 
-async function writeGgufManifest(
-  dest: string,
-  model: LocalModelSpec,
-  pinnedFile: LocalGgufFile,
-  expectedSha256: string,
-) {
+async function writeGgufManifest(dest: string, pinnedFile: LocalGgufFile, sha256: string) {
   const path = manifestPath(dest)
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`
-  const manifest = {
-    version: GGUF_MANIFEST_VERSION,
-    model: model.id,
-    revision: localFileSource(model, pinnedFile).revision,
-    sha256: expectedSha256,
-    size: pinnedFile.size,
-  }
+  const manifest = { version: GGUF_MANIFEST_VERSION, sha256, size: pinnedFile.size }
   try {
     await writeFile(temporary, `${JSON.stringify(manifest)}\n`, { encoding: "utf8", mode: 0o600 })
     await rename(temporary, path)

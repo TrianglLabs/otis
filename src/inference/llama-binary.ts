@@ -207,7 +207,8 @@ function releaseAsset(
     const main = archive(`llama-${tag}-bin-${build}-${target.arch}.${extension}`)
     return main && { ...main, tag }
   }
-  const build = `${windows ? "win" : "ubuntu"}-cuda-${target.cudaVersion}-${target.arch}.${extension}`
+  const system = windows ? "win" : "ubuntu"
+  const build = `${system}-cuda-${target.cudaVersion}-${target.arch}.${extension}`
   const main = archive(`llama-${tag}-bin-${build}`)
   // Every ggml/llama library still comes from the llama.cpp archive.
   const companion = archive(

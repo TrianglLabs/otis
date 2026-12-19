@@ -200,7 +200,7 @@ export function fakeApi(
     checkLocalModelUpdates: vi.fn(async (): Promise<string[]> => []),
     getLlamaCpp: vi.fn(async () => ({ build: "b13489", tested: "b13489", autoUpdate: false })),
     setLlamaCppBuild: vi.fn(async () => ({ ok: true as const })),
-    setLlamaCppAutoUpdate: vi.fn(async () => {}),
+    setLlamaCppAutoUpdate: vi.fn(async () => ({ ok: true as const })),
     listSkills: vi.fn(async () => ({ skills: [], sources: [], problems: [] })),
     setSkillHidden: vi.fn(async () => {}),
     listMemory: vi.fn(async () => []),

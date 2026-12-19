@@ -206,6 +206,16 @@ it("validates note and length calls and forwards them to the pane's session", as
   await expect(length(3, "answer", 1)).rejects.toThrow("turn and index")
 })
 
+it("adds only a quantization of a repository Hugging Face could hold", async () => {
+  const addLocalModel = vi.fn(async () => ({ ok: true as const }))
+  const add = handlerFor(DESKTOP_CHANNELS.addLocalModel, { addLocalModel })
+  await add("hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M")
+  expect(addLocalModel).toHaveBeenCalledWith("hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M")
+  for (const id of ["hf.co/a/bc", "hf.co/a/b:", "hf.co/x/..:Q4", "LiquidAI/LFM2:Q4", 7])
+    await expect(add(id)).rejects.toThrow("Invalid model id")
+  expect(addLocalModel).toHaveBeenCalledTimes(1)
+})
+
 it("validates the model visibility call and forwards the catalog listing", async () => {
   const setModelsHidden = vi.fn(async () => {})
   const handler = handlerFor(DESKTOP_CHANNELS.setModelsHidden, { setModelsHidden })

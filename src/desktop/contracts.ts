@@ -663,7 +663,7 @@ export type DesktopApi = {
   /** Moves to the newest llama.cpp build or back to the tested one, restarting a local model. */
   setLlamaCppBuild(build: "latest" | "tested"): Promise<SessionOpResult>
   /** Whether Otis moves to the newest llama.cpp build when a local model first loads in a run. */
-  setLlamaCppAutoUpdate(enabled: boolean): Promise<void>
+  setLlamaCppAutoUpdate(enabled: boolean): Promise<SessionOpResult>
   /** Rereads the skills on disk and lists them with the Git collections Otis manages. */
   listSkills(): Promise<SkillsSummary>
   /** Installs a Git collection's skills; the agent has them from its next turn. */

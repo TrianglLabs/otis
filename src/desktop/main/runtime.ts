@@ -1387,8 +1387,8 @@ export class DesktopRuntime {
     })
   }
 
-  setLlamaCppAutoUpdate(enabled: boolean) {
-    return this.app.setLlamaCppAutoUpdate(enabled)
+  setLlamaCppAutoUpdate(enabled: boolean): Promise<SessionOpResult> {
+    return attempt(() => this.app.setLlamaCppAutoUpdate(enabled))
   }
 
   listSkills(): Promise<SkillsSummary> {
@@ -1664,10 +1664,7 @@ export class DesktopRuntime {
     await this.app.shutdown()
   }
 
-  /**
-   * The live application for the current workspace; re-pointed by switchWorkspace. Exposed for
-   * tests.
-   */
+  /** The live application for the current workspace; re-pointed by switchWorkspace. */
   get app(): Application {
     return this.#app
   }
