@@ -4,7 +4,7 @@ import {
   attachmentArtifactReference,
   type FileArtifactReference,
 } from "../artifacts/types.js"
-import { type AgentEvent, isCoworkerReport } from "../core/agent.js"
+import { type AgentEvent, isSubagentReport } from "../core/agent.js"
 import { compactionSummaryMessage, isCompactionSummary } from "../core/compaction.js"
 import {
   displayUserMessage,
@@ -456,7 +456,7 @@ export class TranscriptStore {
     let opened = false
     let answers = 0
     for (const message of messages) {
-      if (message.role === "user" && !isCompactionSummary(message) && !isCoworkerReport(message)) {
+      if (message.role === "user" && !isCompactionSummary(message) && !isSubagentReport(message)) {
         // The turn's first prompt carries its end; steering that joined later does not.
         this.addUserEntry(message, undefined, opened ? undefined : throughSeq)
         opened = true

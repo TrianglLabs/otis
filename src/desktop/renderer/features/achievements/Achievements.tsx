@@ -36,7 +36,7 @@ const ACHIEVEMENTS: Record<AchievementId, { icon: LucideIcon; secret?: true; rep
   "first-session": { icon: Rocket },
   "local-model": { icon: Laptop },
   "hosted-model": { icon: Cloud },
-  coworker: { icon: Box },
+  subagent: { icon: Box },
   document: { icon: Frame },
   skill: { icon: Puzzle },
   "deep-work": { icon: Clock, repeats: true },

@@ -108,7 +108,7 @@ export function AgentTraceOverlay({
               <AgentStatus status={run.status} />
             </span>
           ) : null}
-          <span className="agentTrace-name">{run?.title ?? t("trace.coworker")}</span>
+          <span className="agentTrace-name">{run?.title ?? t("trace.subagent")}</span>
           {run ? <span className="agentTrace-summary">{agentSummary(run, t)}</span> : null}
           <span className="agentTrace-titleSpace" />
           <IconButton icon={X} label={t("trace.close")} size={22} onClick={onClose} />

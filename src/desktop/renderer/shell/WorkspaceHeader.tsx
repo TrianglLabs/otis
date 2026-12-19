@@ -34,7 +34,7 @@ export function WorkspaceHeader({
   onOpenServer,
   onOpenTerminal,
 }: {
-  /** Canvas has a tab or the shell is open: the rail has something to show besides coworkers. */
+  /** Canvas has a tab or the shell is open: the rail has something to show besides subagents. */
   hasViews: boolean
   homeView: HomeView
   onHomeView: (view: HomeView) => void

@@ -35,7 +35,7 @@ type LiveTrace = {
  */
 export class SubagentTraces {
   readonly #traces = new Map<string, LiveTrace>()
-  /** The folder the coworkers' transcripts resolve workspace artifacts against. */
+  /** The folder the subagents' transcripts resolve workspace artifacts against. */
   constructor(readonly cwd: string) {}
 
   get all(): readonly SubagentTrace[] {

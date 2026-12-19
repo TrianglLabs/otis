@@ -182,7 +182,7 @@ otis exec --file requirements.pdf --file notes.docx "Compare these documents"
 ```txt
 Desktop app / terminal UI / headless CLI
   └─ Otis shared application runtime
-      ├─ Conversation lifecycle, tools, permissions, and coworkers
+      ├─ Conversation lifecycle, tools, permissions, and subagents
       ├─ Private local configuration, sessions, diffs, and stats
       ├─ llama.cpp ── Otis-managed local GGUF inference
       ├─ NVIDIA PAIR ── routing across your local AI cluster

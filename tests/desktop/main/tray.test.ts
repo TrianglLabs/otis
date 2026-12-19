@@ -391,7 +391,7 @@ describe("tray menu", () => {
     click(byLabel(items, "Fix session lock behavior"))
     expect(mounted.actions.focusWindow).toHaveBeenCalledOnce()
     const labels = items.map((item) => item.label ?? "")
-    expect(labels.some((label) => /^(Model|Context|Today|Coworkers|Keeping)/.test(label))).toBe(
+    expect(labels.some((label) => /^(Model|Context|Today|Subagents|Keeping)/.test(label))).toBe(
       false,
     )
     expect(labels).not.toContain("otis")

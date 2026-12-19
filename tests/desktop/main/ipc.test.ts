@@ -152,10 +152,10 @@ it("validates and forwards the workspace panel width", async () => {
   const setWorkspacePanelWidth = vi.fn(async () => {})
   const handler = handlerFor(DESKTOP_CHANNELS.setWorkspacePanelWidth, { setWorkspacePanelWidth })
   await handler("canvas", 420)
-  await handler("coworkers", undefined)
+  await handler("subagents", undefined)
   expect(setWorkspacePanelWidth.mock.calls).toEqual([
     ["canvas", 420],
-    ["coworkers", undefined],
+    ["subagents", undefined],
   ])
   await expect(handler("sidebar", 420)).rejects.toThrow("Invalid panel tab")
   for (const width of [0, -5, Number.NaN, "420", null]) {

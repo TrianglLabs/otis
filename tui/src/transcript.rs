@@ -287,7 +287,7 @@ fn activity(entry: &Entry, done: bool, look: &Look) -> Vec<Span<'static>> {
         "document_render" => ("Rendering document", "Rendered document"),
         "publish_artifact" => ("Publishing", "Published"),
         "agent" => ("Delegating", "Delegated"),
-        "wait_coworkers" => ("Waiting for", "Received"),
+        "wait_subagents" => ("Waiting for", "Received"),
         "search_command" => ("Searching files", "Searched files"),
         "inspect_command" => ("Inspecting files", "Inspected files"),
         "git_command" => ("Checking git", "Checked git"),

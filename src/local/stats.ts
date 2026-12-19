@@ -21,7 +21,7 @@ const ACHIEVEMENT_IDS = [
   "first-session",
   "local-model",
   "hosted-model",
-  "coworker",
+  "subagent",
   "document",
   "skill",
   "deep-work",
@@ -220,7 +220,7 @@ export async function calculateLocalStats(
         if (at !== undefined)
           started.set(event.promptId, { start: at, exact: event.type === "turn_started" })
       } else if (event.type === "turn_completed" || event.type === "turn_interrupted") {
-        if (event.subagents > 0) reach("coworker", at)
+        if (event.subagents > 0) reach("subagent", at)
         const day = at !== undefined && (event.tools || event.skills) ? dayOf(at) : undefined
         if (day) {
           const tools = Object.entries(event.tools ?? {}) as [ToolActivityKind, number][]

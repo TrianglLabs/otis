@@ -58,7 +58,7 @@ export async function executeToolCall(
 ): Promise<ToolResult> {
   switch (call.name) {
     case "agent":
-    case "wait_coworkers":
+    case "wait_subagents":
       throw new Error(`The ${call.name} tool runs inside the agent loop, not as a standalone tool.`)
     case "web_search":
     case "web_read":
@@ -237,7 +237,7 @@ function withWarnings(sections: string[], warnings: string[]) {
 export function providerTools(provider: ModelProvider, web = true): ToolDefinition[] {
   return TOOL_DEFINITIONS.filter(
     (tool) =>
-      (provider !== "local" || (tool.name !== "agent" && tool.name !== "wait_coworkers")) &&
+      (provider !== "local" || (tool.name !== "agent" && tool.name !== "wait_subagents")) &&
       (web || (tool.name !== "web_search" && tool.name !== "web_read")),
   )
 }

@@ -1741,7 +1741,7 @@ export class DesktopRuntime {
   /**
    * Compacts queued store mutations into renderer ops and sends them. A session reset and its
    * metadata are one display transaction: keeping the old view intact while history is scanned,
-   * where a standalone reset would show Home with the previous session's title and coworkers. The
+   * where a standalone reset would show Home with the previous session's title and subagents. The
    * other panes' ops ride the same status when one is sent, so a pane appears with its content.
    */
   async #deliver(queued: [SessionRuntime, TranscriptChange[]][], sendState: boolean) {

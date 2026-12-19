@@ -571,7 +571,7 @@ describe("achievements", () => {
     expect(stats.achievements).toEqual({
       "first-session": { at: at(1, 2), count: 1 },
       "local-model": { at: at(1, 2, 5), count: 1 },
-      coworker: { at: at(1, 3, 31), count: 1 },
+      subagent: { at: at(1, 3, 31), count: 1 },
       document: { at: at(1, 3, 31), count: 1 },
       skill: { at: at(3, 9), count: 1 },
       "deep-work": { at: at(1, 3, 31), count: 1 },
