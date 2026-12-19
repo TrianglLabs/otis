@@ -105,6 +105,7 @@ import {
   formatMemory,
   formatTokenCount,
   formatUsd,
+  ink,
   usageBreakdown,
 } from "../../format.js"
 import { LANGUAGE_OPTIONS, useI18n } from "../../i18n/index.js"
@@ -172,52 +173,16 @@ const MODELS_PAGE = 20
 /** Rows of another agent's items shown at once; Show more adds as many. */
 const AGENT_PAGE = 8
 const MODELS_SHOWN = 5
+/** Tiles a day in the Usage page's activity matrix, the busiest day reaching the top. */
+const USAGE_ROWS = 8
 
-/** The tool kinds the Usage page draws as one line each; delegation, memory and routines share "other". */
+/** The tool kinds the Usage page counts together; delegation, memory and routines share "other". */
 const TOOL_GROUPS = [
   ["settings.usageToolRead", ["file_read", "file_search", "file_inspect"]],
   ["settings.usageToolEdit", ["file_write", "file_edit"]],
   ["settings.usageToolCommand", ["shell", "git"]],
   ["settings.usageToolWeb", ["web_search", "web_read"]],
 ] as const satisfies readonly (readonly [MessageKey, readonly ToolActivityKind[]])[]
-
-/** One line of a usage chart: its legend label, color, and a count per day shown. */
-type UsageLine = { label: string; color: string; values: number[] }
-
-/**
- * Lines for counts named per day, biggest first over the days shown: up to four in the chart
- * colors, any more folded into one dim line under `other`.
- */
-function rankedLines(
-  days: LocalUsageDay[],
-  counts: (day: LocalUsageDay) => Record<string, number>,
-  other: string,
-): UsageLine[] {
-  const totals = new Map<string, number>()
-  for (const day of days)
-    for (const [name, count] of Object.entries(counts(day)))
-      totals.set(name, (totals.get(name) ?? 0) + count)
-  const names = [...totals].sort((a, b) => b[1] - a[1]).map(([name]) => name)
-  const rest = names.slice(4)
-  return [
-    ...names.slice(0, 4).map((name, index) => ({
-      label: name,
-      color: `var(--chart-${index + 1})`,
-      values: days.map((day) => counts(day)[name] ?? 0),
-    })),
-    ...(rest.length
-      ? [
-          {
-            label: other,
-            color: "var(--chart-other)",
-            values: days.map((day) =>
-              rest.reduce((sum, name) => sum + (counts(day)[name] ?? 0), 0),
-            ),
-          },
-        ]
-      : []),
-  ]
-}
 
 const SKILL_ORIGINS = {
   bundled: "settings.skillBundled",
@@ -1218,27 +1183,27 @@ function ModelVisibilitySettings({
   }
   return (
     <div className="settingsGroup">
+      <div className="settingsTabs" role="tablist">
+        {providers.map((entry) => (
+          <button
+            key={entry}
+            type="button"
+            role="tab"
+            aria-selected={entry === provider}
+            onClick={() => {
+              setChosen(entry)
+              setQuery("")
+              setDetailId(undefined)
+              setConfirming(undefined)
+              setActionError(undefined)
+              pager.onPage(0)
+            }}
+          >
+            {label(entry)}
+          </button>
+        ))}
+      </div>
       <div className="settingsSurface">
-        <div className="settingsModels-providers" role="tablist">
-          {providers.map((entry) => (
-            <button
-              key={entry}
-              type="button"
-              role="tab"
-              aria-selected={entry === provider}
-              onClick={() => {
-                setChosen(entry)
-                setQuery("")
-                setDetailId(undefined)
-                setConfirming(undefined)
-                setActionError(undefined)
-                pager.onPage(0)
-              }}
-            >
-              {label(entry)}
-            </button>
-          ))}
-        </div>
         <section role="tabpanel" aria-label={label(provider)}>
           {detail ? (
             <ModelCardDialog
@@ -1777,23 +1742,23 @@ function ModelDiscovery({ downloads }: { downloads: Record<string, ModelPickerSt
         </div>
       ) : null}
       <div className="settingsGroup">
+        <div className="settingsTabs" role="tablist">
+          {[undefined, ...discovery.publishers].map((name) => (
+            <button
+              key={name ?? ""}
+              type="button"
+              role="tab"
+              aria-selected={author === name}
+              onClick={() => {
+                setAuthor(name)
+                pager.onPage(0)
+              }}
+            >
+              {name ?? t("settings.hubTrending")}
+            </button>
+          ))}
+        </div>
         <div className="settingsSurface">
-          <div className="settingsModels-providers" role="tablist">
-            {[undefined, ...discovery.publishers].map((name) => (
-              <button
-                key={name ?? ""}
-                type="button"
-                role="tab"
-                aria-selected={author === name}
-                onClick={() => {
-                  setAuthor(name)
-                  pager.onPage(0)
-                }}
-              >
-                {name ?? t("settings.hubTrending")}
-              </button>
-            ))}
-          </div>
           <section role="tabpanel" aria-label={author ?? t("settings.hubTrending")}>
             <div className="settingsModels-tools">
               <TextField
@@ -1954,9 +1919,9 @@ function ModelComparison({ openrouter }: { openrouter: boolean }) {
         />
       ) : null}
       {bestFor.length ? (
-        <section className="settingsBest" aria-label={t("settings.bestFor")}>
-          <h3 className="settingsCompare-heading">{t("settings.bestFor")}</h3>
-          <div className="settingsBest-list">
+        <section className="settingsGroup" aria-label={t("settings.bestFor")}>
+          <h2 className="settings-section">{t("settings.bestFor")}</h2>
+          <div className="settingsSurface settingsBest">
             {bestFor.map(({ area, key, model }) => (
               <button
                 type="button"
@@ -1972,71 +1937,77 @@ function ModelComparison({ openrouter }: { openrouter: boolean }) {
               </button>
             ))}
           </div>
-          <p className="settingsForm-note">{t("settings.bestForNote")}</p>
+          <p className="settingsForm-note settingsGroup-note">{t("settings.bestForNote")}</p>
         </section>
       ) : null}
-      <section className="settingsBoard" aria-label={t("settings.compareModel")}>
-        <div className="settingsBoard-head">
-          <h3 className="settingsCompare-heading">
+      <section className="settingsGroup" aria-label={t("settings.compareModel")}>
+        <div className="settingsUsage-heading">
+          <h2 className="settings-section">
             {t(axis === "gpqa" ? "models.factGpqaTerm" : "models.factIntelligenceTerm")}
-          </h3>
+          </h2>
           <Pager {...pager} />
         </div>
-        <div className="settingsCompare-row settingsCompare-colhead">
-          <span>#</span>
-          <span>{t("settings.compareModel")}</span>
-          <span>{t(axis === "gpqa" ? "models.factGpqaTerm" : "models.factIntelligenceTerm")}</span>
-          <span>{t(axis === "gpqa" ? "models.factIntelligenceTerm" : "models.factGpqaTerm")}</span>
-          <span>{t("models.factPriceTerm")}</span>
-        </div>
-        {shown.map(([key, { model, score, price }], index) => {
-          const value = measure(score)
-          const other = axis === "gpqa" ? score.intelligence : score.gpqa
-          return (
-            <button
-              type="button"
-              key={key}
-              className={`settingsCompare-row vendor-${modelVendor(model)?.id ?? "other"}`}
-              onClick={() => setDetailKey(key)}
-            >
-              <span className="settingsCompare-rank">{pager.page * MODELS_PAGE + index + 1}</span>
-              <span className="settingsCompare-model">
-                <VendorMark vendor={modelVendor(model)} label={model.displayName} />
-                <span className="settingsRow-label">
-                  <span className="settingsCompare-name">
-                    {model.displayName}
-                    {front.has(key) ? (
-                      <span className="accentBadge" data-tip={t("settings.paretoNote")}>
-                        {t("models.paretoFront")}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="settingsRow-meta">
-                    {HOSTED_PROVIDER_INFO[model.provider].name}
+        <div className="settingsSurface settingsBoard">
+          <div className="settingsCompare-row settingsCompare-colhead">
+            <span>#</span>
+            <span>{t("settings.compareModel")}</span>
+            <span>
+              {t(axis === "gpqa" ? "models.factGpqaTerm" : "models.factIntelligenceTerm")}
+            </span>
+            <span>
+              {t(axis === "gpqa" ? "models.factIntelligenceTerm" : "models.factGpqaTerm")}
+            </span>
+            <span>{t("models.factPriceTerm")}</span>
+          </div>
+          {shown.map(([key, { model, score, price }], index) => {
+            const value = measure(score)
+            const other = axis === "gpqa" ? score.intelligence : score.gpqa
+            return (
+              <button
+                type="button"
+                key={key}
+                className="settingsCompare-row"
+                onClick={() => setDetailKey(key)}
+              >
+                <span className="settingsCompare-rank">{pager.page * MODELS_PAGE + index + 1}</span>
+                <span className="settingsCompare-model">
+                  <VendorMark vendor={modelVendor(model)} label={model.displayName} />
+                  <span className="settingsRow-label">
+                    <span className="settingsCompare-name">
+                      {model.displayName}
+                      {front.has(key) ? (
+                        <span className="accentBadge" data-tip={t("settings.paretoNote")}>
+                          {t("models.paretoFront")}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="settingsRow-meta">
+                      {HOSTED_PROVIDER_INFO[model.provider].name}
+                    </span>
                   </span>
                 </span>
-              </span>
-              <span className="settingsCompare-score">
-                <span
-                  className="settingsCompare-bar"
-                  style={{ "--fill": `${((value ?? 0) / top) * 100}%` } as CSSProperties}
-                />
-                <strong>
-                  {value === undefined ? "–" : axis === "gpqa" ? `${Math.round(value)}%` : value}
-                </strong>
-              </span>
-              <span>
-                {other === undefined
-                  ? "–"
-                  : typeof other === "number"
-                    ? other
-                    : `${Math.round(other.accuracy * 100)}%`}
-              </span>
-              <span>{price === undefined ? "–" : formatUsd(price, locale)}</span>
-            </button>
-          )
-        })}
-        <p className="settingsForm-note">
+                <span className="settingsCompare-score">
+                  <span
+                    className="settingsCompare-bar"
+                    style={{ "--fill": `${((value ?? 0) / top) * 100}%` } as CSSProperties}
+                  />
+                  <strong>
+                    {value === undefined ? "–" : axis === "gpqa" ? `${Math.round(value)}%` : value}
+                  </strong>
+                </span>
+                <span>
+                  {other === undefined
+                    ? "–"
+                    : typeof other === "number"
+                      ? other
+                      : `${Math.round(other.accuracy * 100)}%`}
+                </span>
+                <span>{price === undefined ? "–" : formatUsd(price, locale)}</span>
+              </button>
+            )
+          })}
+        </div>
+        <p className="settingsForm-note settingsGroup-note">
           {t("settings.compareCoverage", { scored: byModel.size, total })}
         </p>
       </section>
@@ -2047,7 +2018,7 @@ function ModelComparison({ openrouter }: { openrouter: boolean }) {
 /**
  * Scored models on one chart: score up, cost along a log scale, a dot per model. The line joins
  * the Pareto front, where nothing scores higher for less, and names its models. The pointer picks
- * the nearest dot, whose figures show in a tip as in the Usage charts, and a click opens its card;
+ * the nearest dot, whose figures show in a tip as on the Usage page, and a click opens its card;
  * the table under the chart reaches the same cards from the keyboard. A toggle picks the score.
  */
 function ParetoChart({
@@ -2148,8 +2119,8 @@ function ParetoChart({
   const pick = points.find((point) => point.key === hovered)
   return (
     <figure className="settingsPareto">
-      <div className="settingsPareto-head">
-        <span className="settingsPareto-title">{t("settings.paretoTitle")}</span>
+      <div className="settingsUsage-heading">
+        <h2 className="settings-section">{t("settings.paretoTitle")}</h2>
         <TabStrip
           tabs={[
             ["intelligence", t("settings.paretoIntelligence")],
@@ -2244,13 +2215,12 @@ function ParetoChart({
               />
             </>
           ) : null}
-          {/* Each dot in its vendor's color; the front's dots full and ringed. */}
-          {points.map(({ key, model, score, cost }) => (
+          {/* Dots of ink, the front's full and the rest faint; color is for the one in view. */}
+          {points.map(({ key, score, cost }) => (
             <circle
               key={key}
               className={[
                 "settingsPareto-dot",
-                `vendor-${modelVendor(model)?.id ?? "other"}`,
                 front.has(key) ? "front" : "",
                 key === hovered ? "picked" : "",
               ].join(" ")}
@@ -2653,15 +2623,17 @@ function CommandLine({
 }
 
 /**
- * Local usage: an overview card with the all-time total beside the token mix, the headline counts
- * and each model's share, then a card per chart over the last 7 or 30 days: tokens, messages,
- * tools and skills. Colors come from the theme, so every theme draws it in its own palette.
+ * Local usage, open on the page like the home screen: four headline figures, today's in the
+ * accent; the last 7 or 30 days as a matrix of the Otis mark's tiles, a column a day, that
+ * switches between tokens, messages, tools and skills; each whole's parts as one bar of ink; and a
+ * card of models. The accent marks only the day in view.
  */
 function UsageStats({ stats }: { stats: LocalStats | undefined }) {
   const { locale, t } = useI18n()
-  const [activeDate, setActiveDate] = useState<string>()
+  const [hovered, setHovered] = useState<number>()
   const [allModels, setAllModels] = useState(false)
   const [range, setRange] = useState<"7" | "30">("30")
+  const [metric, setMetric] = useState("tokens")
 
   if (!stats) {
     return (
@@ -2672,14 +2644,9 @@ function UsageStats({ stats }: { stats: LocalStats | undefined }) {
   }
 
   const days = stats.recentActivity.slice(-Number(range))
-  const maxDailyTokens = Math.max(1, ...days.map((day) => day.tokens))
   const number = new Intl.NumberFormat(locale)
-  const activeIndex = days.findIndex((day) => day.date === activeDate)
-  const countedTokens = stats.promptTokens + stats.completionTokens
-  const share = (tokens: number) => (countedTokens === 0 ? 0 : tokens / countedTokens)
   const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 })
   const breakdown = usageBreakdown(stats, t, locale)
-  // Each bar is relative to the leader.
   const models = Object.entries(stats.modelUsage)
     .map(([name, usage]) => ({
       name,
@@ -2688,121 +2655,253 @@ function UsageStats({ stats }: { stats: LocalStats | undefined }) {
       total: usage.promptTokens + usage.completionTokens,
     }))
     .sort((a, b) => b.total - a.total)
+  const counted = stats.promptTokens + stats.completionTokens
+  // A big figure's unit (the M of 24.9M) steps back, so the number reads first.
+  const figure = (text: string) => {
+    const unit = /\D+$/.exec(text)?.[0] ?? ""
+    return (
+      <>
+        {text.slice(0, text.length - unit.length)}
+        {unit ? <span className="statFigure-unit">{unit}</span> : null}
+      </>
+    )
+  }
+  // A whole's parts as one bar, in order, over a key of squares with each part's amount.
+  const parts = (items: { label: string; value: number; text: string; color: string }[]) => (
+    <>
+      <div className="partsBar" aria-hidden="true">
+        {items
+          .filter((item) => item.value > 0)
+          .map((item) => (
+            <i key={item.label} style={{ flexGrow: item.value, background: item.color }} />
+          ))}
+      </div>
+      <div className="settingsUsage-key">
+        {items.map((item) => (
+          <span key={item.label}>
+            <i className="swatch" style={{ background: item.color }} />
+            {item.label}
+            <span className="settingsUsage-part">{item.text}</span>
+          </span>
+        ))}
+      </div>
+    </>
+  )
   const sessionTime =
     stats.avgSessionSeconds >= 3_600
       ? `${(stats.avgSessionSeconds / 3_600).toFixed(1)}h`
       : stats.avgSessionSeconds >= 60
         ? `${Math.round(stats.avgSessionSeconds / 60)}m`
         : `${Math.round(stats.avgSessionSeconds)}s`
-  const metrics = [
-    [t("settings.usageSessions"), number.format(stats.sessionCount)],
-    [t("settings.usageActiveDays"), number.format(stats.activeDays)],
-    [t("settings.usageStreak"), number.format(stats.streak)],
-    [t("settings.usageToday"), formatTokenCount(stats.todayTokens)],
+  const figures = [
+    [t("settings.usageTotal"), formatTokenCount(stats.totalTokens), t("settings.usagePrivate")],
+    [
+      t("settings.usageToday"),
+      formatTokenCount(stats.todayTokens),
+      formatLongDate(stats.recentActivity[stats.recentActivity.length - 1].date, locale),
+    ],
+    [
+      t("settings.usageSessions"),
+      number.format(stats.sessionCount),
+      `${t("settings.usageAverageTokens", {
+        tokens: formatTokenCount(Math.round(stats.avgTokensPerSession)),
+      })} · ${t("settings.usageAverageTime", { duration: sessionTime })}`,
+    ],
+    [
+      t("settings.usageStreak"),
+      number.format(stats.streak),
+      `${t("settings.usageActiveDays")} ${number.format(stats.activeDays)}`,
+    ],
   ]
-  // Each tool kind's line: its group's, else the last, "other".
-  const groupOf = new Map<string, number>(
-    TOOL_GROUPS.flatMap(([, kinds], index) => kinds.map((kind) => [kind, index] as const)),
-  )
-  const toolLabels = [...TOOL_GROUPS.map(([label]) => t(label)), t("settings.usageOther")]
+
+  const other = t("settings.usageOther")
+  // Counts by name per day: the four biggest over the days shown, the rest folded into Other.
+  const ranked = (counts: (day: LocalUsageDay) => Record<string, number>) => {
+    const totals = new Map<string, number>()
+    for (const day of days)
+      for (const [name, count] of Object.entries(counts(day)))
+        totals.set(name, (totals.get(name) ?? 0) + count)
+    const top = [...totals]
+      .filter(([name, count]) => name !== other && count > 0)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([name]) => name)
+    const rest = days.map((day) =>
+      sumOf(
+        Object.entries(counts(day))
+          .filter(([name]) => !top.includes(name))
+          .map(([, count]) => count),
+      ),
+    )
+    return [
+      ...top.map((name) => ({ label: name, values: days.map((day) => counts(day)[name] ?? 0) })),
+      ...(sumOf(rest) ? [{ label: other, values: rest }] : []),
+    ]
+  }
   const charts = [
     {
-      title: t("settings.usageMessages"),
-      lines: rankedLines(days, (day) => day.messages, t("settings.usageOther")),
+      id: "tokens",
+      title: t("settings.usageTokens"),
+      series: [{ label: t("settings.usageTokens"), values: days.map((day) => day.tokens) }],
     },
+    { id: "messages", title: t("settings.usageMessages"), series: ranked((day) => day.messages) },
     {
+      id: "tools",
       title: t("settings.usageToolActivity"),
-      lines: toolLabels.map((label, index) => ({
-        label,
-        color: index < TOOL_GROUPS.length ? `var(--chart-${index + 1})` : "var(--chart-other)",
-        values: days.map((day) =>
-          Object.entries(day.tools).reduce(
-            (sum, [kind, count]) =>
-              sum + ((groupOf.get(kind) ?? TOOL_GROUPS.length) === index ? count : 0),
-            0,
-          ),
-        ),
-      })),
+      // Each kind counts toward its group; delegation, memory and routines toward Other.
+      series: ranked((day) => {
+        const groups: Record<string, number> = {}
+        for (const [kind, count = 0] of Object.entries(day.tools)) {
+          const group = TOOL_GROUPS.find(([, kinds]) => (kinds as readonly string[]).includes(kind))
+          const label = group ? t(group[0]) : other
+          groups[label] = (groups[label] ?? 0) + count
+        }
+        return groups
+      }),
     },
-    // Skills appear once any was used in the last thirty days, so the range never hides the chart.
+    // Skills appear once any was used in the last thirty days, so the range never hides the tab.
     ...(stats.recentActivity.some((day) => Object.keys(day.skills).length)
       ? [
           {
+            id: "skills",
             title: t("settings.usageSkillsUsed"),
-            lines: rankedLines(days, (day) => day.skills, t("settings.usageOther")),
+            series: ranked((day) => day.skills),
           },
         ]
       : []),
   ]
+  const chart = charts.find(({ id }) => id === metric) ?? charts[0]
+  const format = (value: number) =>
+    chart.id === "tokens" ? formatTokenCount(value) : number.format(value)
+  const dayTotals = days.map((_, index) => sumOf(chart.series.map(({ values }) => values[index])))
+  // A tile is a round amount, 1, 2 or 5 times a power of ten, so the busiest day fits the rows.
+  const peak = Math.max(1, ...dayTotals)
+  const magnitude = 10 ** Math.max(0, Math.floor(Math.log10(peak / USAGE_ROWS)))
+  const tile = magnitude * ([1, 2, 5].find((step) => step * magnitude * USAGE_ROWS >= peak) ?? 10)
+  // The hovered day is drawn in the accent, else today.
+  const active = hovered ?? days.length - 1
 
   return (
     <section className="settingsUsage" aria-label={t("settings.usage")}>
-      <div className="settingsSurface settingsUsage-overview">
-        <div className="settingsUsage-hero">
-          <div className="settingsUsage-total">
-            <span className="settingsUsage-dim">{t("settings.usageTotal")}</span>
-            <strong title={number.format(stats.totalTokens)}>
-              {formatTokenCount(stats.totalTokens)}
-            </strong>
-            <span className="settingsUsage-dim">{t("settings.usagePrivate")}</span>
-            <span className="settingsUsage-dim">
-              {t("settings.usageAverageTokens", {
-                tokens: formatTokenCount(Math.round(stats.avgTokensPerSession)),
-              })}
-              {" · "}
-              {t("settings.usageAverageTime", { duration: sessionTime })}
-            </span>
+      <div className="statFigures">
+        {figures.map(([label, value, note], index) => (
+          <div key={label} className="statFigure" data-today={index === 1 ? "true" : undefined}>
+            <span>{label}</span>
+            <strong>{figure(value)}</strong>
+            <span>{note}</span>
           </div>
-          <div className="settingsUsage-mix">
-            <div className="settingsUsage-caption">
-              <span>{t("settings.usageTokenMix")}</span>
-              {breakdown.hitRate ? (
-                <span className="settingsUsage-dim">{breakdown.hitRate}</span>
-              ) : null}
-            </div>
-            {/* One segment per legend item, in legend order, each as wide as its share. */}
-            <div
-              className="settingsUsage-mixTrack"
-              data-empty={countedTokens === 0 ? "true" : undefined}
-              aria-hidden="true"
-            >
-              {breakdown.rows
-                .filter((row) => row.tokens > 0)
-                .map((row) => (
-                  <i
-                    key={row.id}
-                    className={`settingsUsage-mixSegment settingsUsage-mix-${row.id}`}
-                    style={{ flexGrow: share(row.tokens) }}
-                  />
+        ))}
+      </div>
+
+      <div className="settingsGroup">
+        <div className="settingsUsage-heading">
+          <h2 className="settings-section">{t("settings.usageRecent", { count: range })}</h2>
+          <div className="settingsUsage-controls">
+            <TabStrip
+              tabs={charts.map(({ id, title }) => [id, title])}
+              selected={chart.id}
+              onSelect={setMetric}
+            />
+            <TabStrip
+              tabs={(["7", "30"] as const).map((days) => [
+                days,
+                t("settings.usageDays", { count: days }),
+              ])}
+              selected={range}
+              onSelect={setRange}
+            />
+          </div>
+        </div>
+        <div className="settingsUsage-activity" role="tabpanel" aria-label={chart.title}>
+          <strong className="settingsUsage-sum">{figure(format(sumOf(dayTotals)))}</strong>
+          <div
+            className="settingsUsage-tiles"
+            style={{ "--usage-days": days.length } as CSSProperties}
+            onPointerLeave={() => setHovered(undefined)}
+          >
+            {hovered === undefined ? null : (
+              <div
+                className="settingsUsage-tip"
+                data-side={hovered >= days.length / 2 ? "left" : "right"}
+                style={
+                  { "--usage-at": `${((hovered + 0.5) / days.length) * 100}%` } as CSSProperties
+                }
+              >
+                <span>{formatLongDate(days[hovered].date, locale)}</span>
+                {chart.series.map(({ label, values }) => (
+                  <span key={label} className="settingsUsage-tipRow">
+                    <span className="settingsUsage-dim">{label}</span>
+                    <strong>{number.format(values[hovered])}</strong>
+                  </span>
                 ))}
-            </div>
-            <div className="settingsUsage-legend">
-              {breakdown.rows.map((row) => (
-                <span key={row.id} className="settingsUsage-mixRow">
-                  <i className={`settingsUsage-mixDot settingsUsage-mix-${row.id}`} />
-                  <span className="settingsUsage-dim">{row.label}</span>
-                  <strong>{formatTokenCount(row.tokens)}</strong>
-                  <span className="settingsUsage-dim">{percent.format(share(row.tokens))}</span>
-                </span>
-              ))}
-            </div>
+              </div>
+            )}
+            {days.map((day, index) => (
+              <button
+                type="button"
+                key={day.date}
+                className="settingsUsage-day"
+                data-active={index === active ? "true" : undefined}
+                aria-label={`${formatLongDate(day.date, locale)}: ${format(dayTotals[index])}`}
+                onPointerEnter={() => setHovered(index)}
+                onFocus={() => setHovered(index)}
+                onBlur={() => setHovered(undefined)}
+              >
+                {/* Whole tiles up to the day's amount, then a lighter one for any remainder. */}
+                {Array.from({ length: USAGE_ROWS }, (_, row) => {
+                  const left = dayTotals[index] - row * tile
+                  return (
+                    <i
+                      key={row}
+                      className="tile"
+                      data-fill={left >= tile ? "whole" : left > 0 ? "part" : undefined}
+                    />
+                  )
+                })}
+              </button>
+            ))}
           </div>
+          <div className="settingsUsage-axis" aria-hidden="true">
+            <span>{formatShortDate(days[0].date, locale)}</span>
+            <span className="settingsUsage-scale">
+              <i />
+              {format(tile)}
+            </span>
+            <span>{formatShortDate(days[days.length - 1].date, locale)}</span>
+          </div>
+          {chart.series.length > 1
+            ? parts(
+                chart.series.map(({ label, values }, index) => ({
+                  label,
+                  value: sumOf(values),
+                  text: number.format(sumOf(values)),
+                  // The biggest darkest, the four named and Other.
+                  color: ink([86, 56, 36, 22, 13][index]),
+                })),
+              )
+            : null}
         </div>
+      </div>
 
-        <div className="settingsUsage-metrics">
-          {metrics.map(([label, value]) => (
-            <div key={label} className="settingsUsage-metric">
-              <strong>{value}</strong>
-              <span className="settingsUsage-dim">{label}</span>
-            </div>
-          ))}
+      <div className="settingsGroup">
+        <div className="settingsUsage-heading">
+          <h2 className="settings-section">{t("settings.usageTokenMix")}</h2>
+          {breakdown.hitRate ? <span className="settingsRow-meta">{breakdown.hitRate}</span> : null}
         </div>
+        {parts(
+          breakdown.rows.map((row) => ({
+            label: row.label,
+            value: row.tokens,
+            text: formatTokenCount(row.tokens),
+            color: row.color,
+          })),
+        )}
+      </div>
 
-        {models.length ? (
-          <div className="settingsUsage-band">
-            <div className="settingsUsage-caption">
-              <span>{t("settings.usageByModel")}</span>
-            </div>
+      {models.length ? (
+        <div className="settingsGroup">
+          <h2 className="settings-section">{t("settings.usageByModel")}</h2>
+          <div className="settingsSurface">
             {models
               .slice(0, allModels ? undefined : MODELS_SHOWN)
               .map(
@@ -2816,248 +2915,56 @@ function UsageStats({ stats }: { stats: LocalStats | undefined }) {
                   cacheReportedPromptTokens,
                   vendor,
                 }) => (
-                  <div
-                    key={name}
-                    className={`settingsUsage-model vendor-${vendor?.id ?? "other"}`}
-                    style={
-                      { "--usage-share": `${(total / models[0].total) * 100}%` } as CSSProperties
-                    }
-                  >
+                  <div key={name} className="settingsRow settingsUsage-model">
                     <VendorMark vendor={vendor} label={name} />
-                    <span className="settingsUsage-modelName" title={name}>
-                      {name}
+                    <span className="settingsRow-label">
+                      <span className="settingsUsage-modelName">
+                        <span className="settingsUsage-name" title={name}>
+                          {name}
+                        </span>
+                        <span
+                          className="settingsUsage-where"
+                          title={t(hosted ? "common.hosted" : "common.local")}
+                        >
+                          <Icon icon={hosted ? Cloud : Laptop} size={13} />
+                        </span>
+                      </span>
+                      <span className="settingsRow-meta">
+                        {percent.format(counted ? total / counted : 0)}
+                        {" · "}
+                        {cacheReportedPromptTokens > 0
+                          ? t("settings.usageModelSplitCached", {
+                              input: formatTokenCount(promptTokens),
+                              cached: formatTokenCount(cachedPromptTokens),
+                              output: formatTokenCount(completionTokens),
+                            })
+                          : t("settings.usageModelSplit", {
+                              input: formatTokenCount(promptTokens),
+                              output: formatTokenCount(completionTokens),
+                            })}
+                      </span>
                     </span>
-                    <span
-                      className="settingsUsage-modelWhere"
-                      title={t(hosted ? "common.hosted" : "common.local")}
-                    >
-                      <Icon icon={hosted ? Cloud : Laptop} size={13} />
-                    </span>
-                    <span className="settingsUsage-dim settingsUsage-modelSplit">
-                      {cacheReportedPromptTokens > 0
-                        ? t("settings.usageModelSplitCached", {
-                            input: formatTokenCount(promptTokens),
-                            cached: formatTokenCount(cachedPromptTokens),
-                            output: formatTokenCount(completionTokens),
-                          })
-                        : t("settings.usageModelSplit", {
-                            input: formatTokenCount(promptTokens),
-                            output: formatTokenCount(completionTokens),
-                          })}
-                    </span>
-                    <strong title={number.format(total)}>{formatTokenCount(total)}</strong>
-                    <i className="settingsUsage-modelBar" aria-hidden="true" />
+                    <strong className="settingsUsage-total" title={number.format(total)}>
+                      {formatTokenCount(total)}
+                    </strong>
                   </div>
                 ),
               )}
             {models.length > MODELS_SHOWN && !allModels ? (
-              <Button variant="ghost" size="sm" onClick={() => setAllModels(true)}>
-                {t("settings.skillsMore")}
-              </Button>
+              <div className="settingsRow">
+                <Button variant="ghost" size="sm" onClick={() => setAllModels(true)}>
+                  {t("settings.skillsMore")}
+                </Button>
+              </div>
             ) : null}
           </div>
-        ) : null}
-      </div>
-
-      <div className="settingsGroup">
-        <div className="settingsUsage-heading">
-          <h2 className="settings-section">{t("settings.usageRecent", { count: range })}</h2>
-          <TabStrip
-            tabs={(["7", "30"] as const).map((days) => [
-              days,
-              t("settings.usageDays", { count: days }),
-            ])}
-            selected={range}
-            onSelect={setRange}
-          />
         </div>
-        <div className="settingsUsage-charts">
-          <div className="settingsSurface settingsUsage-chartCard">
-            <div className="settingsUsage-caption">
-              <span>{t("settings.usageTokens")}</span>
-              <strong className="settingsUsage-count">
-                {formatTokenCount(sumOf(days.map((day) => day.tokens)))}
-              </strong>
-            </div>
-            <div className="settingsUsage-chart">
-              {activeIndex === -1 ? null : (
-                <div
-                  className="settingsUsage-tip"
-                  data-side={activeIndex >= days.length / 2 ? "left" : "right"}
-                  style={
-                    {
-                      "--usage-at": `${((activeIndex + 0.5) / days.length) * 100}%`,
-                    } as CSSProperties
-                  }
-                >
-                  {t("settings.usageDay", {
-                    date: formatLongDate(days[activeIndex].date, locale),
-                    tokens: number.format(days[activeIndex].tokens),
-                  })}
-                </div>
-              )}
-              {days.map((day) => {
-                const level = Math.round((day.tokens / maxDailyTokens) * 100)
-                const label = t("settings.usageDay", {
-                  date: formatLongDate(day.date, locale),
-                  tokens: number.format(day.tokens),
-                })
-                return (
-                  <button
-                    type="button"
-                    key={day.date}
-                    className="settingsUsage-barSlot"
-                    data-empty={day.tokens === 0 ? "true" : undefined}
-                    style={{ "--usage-level": `${level}%` } as CSSProperties}
-                    aria-label={label}
-                    onPointerEnter={() => setActiveDate(day.date)}
-                    onPointerLeave={() => setActiveDate(undefined)}
-                    onFocus={() => setActiveDate(day.date)}
-                    onBlur={() => setActiveDate(undefined)}
-                  >
-                    <span className="settingsUsage-bar" />
-                  </button>
-                )
-              })}
-            </div>
-            <UsageDates days={days} />
-          </div>
-          {charts.map(({ title, lines }) => (
-            <div key={title} className="settingsSurface settingsUsage-chartCard">
-              <div className="settingsUsage-caption">
-                <span>{title}</span>
-                <strong className="settingsUsage-count">
-                  {number.format(lines.reduce((sum, line) => sum + sumOf(line.values), 0))}
-                </strong>
-              </div>
-              <UsageLines days={days} lines={lines} />
-            </div>
-          ))}
-        </div>
-      </div>
+      ) : null}
     </section>
   )
 }
 
 const sumOf = (values: number[]) => values.reduce((sum, value) => sum + value, 0)
-
-/** The first, middle and last of the days shown, under a chart. */
-function UsageDates({ days }: { days: LocalUsageDay[] }) {
-  const { locale } = useI18n()
-  return (
-    <div className="settingsUsage-dates settingsUsage-dim" aria-hidden="true">
-      {[days[0], days[Math.floor((days.length - 1) / 2)], days.at(-1)].map((day, index) => (
-        <span key={index}>{day ? formatShortDate(day.date, locale) : null}</span>
-      ))}
-    </div>
-  )
-}
-
-/**
- * Lines over the days shown, one SVG stretched to the card's width: a gridline per tick, the
- * dates below, and a legend with each line's total. Hovering a day draws a crosshair and lists
- * that day's counts.
- */
-function UsageLines({ days, lines }: { days: LocalUsageDay[]; lines: UsageLine[] }) {
-  const { locale } = useI18n()
-  const [hovered, setHovered] = useState<number>()
-  const number = new Intl.NumberFormat(locale)
-  const peak = Math.max(1, ...lines.flatMap((line) => line.values))
-  // Whole-number ticks at 1, 2 or 5 times a power of ten, no more than four of them above zero.
-  const magnitude = 10 ** Math.max(0, Math.floor(Math.log10(peak / 4)))
-  const step = magnitude * ([1, 2, 5].find((factor) => peak / (factor * magnitude) <= 4) ?? 10)
-  const top = Math.ceil(peak / step) * step
-  const ticks = Array.from({ length: top / step + 1 }, (_, index) => index * step)
-  const last = days.length - 1
-  const day = hovered === undefined ? undefined : days[hovered]
-  return (
-    <div className="settingsUsage-lines">
-      <div className="settingsUsage-plot">
-        <div className="settingsUsage-ticks settingsUsage-dim" aria-hidden="true">
-          {ticks.toReversed().map((tick) => (
-            <span key={tick}>{number.format(tick)}</span>
-          ))}
-        </div>
-        <div
-          className="settingsUsage-canvas"
-          onPointerMove={(event) => {
-            const box = event.currentTarget.getBoundingClientRect()
-            setHovered(Math.round(((event.clientX - box.left) / box.width) * last))
-          }}
-          onPointerLeave={() => setHovered(undefined)}
-        >
-          <svg
-            viewBox={`0 0 ${last} ${top}`}
-            preserveAspectRatio="none"
-            overflow="visible"
-            aria-hidden="true"
-          >
-            {ticks.map((tick) => (
-              <line
-                key={tick}
-                className="settingsUsage-grid"
-                x1={0}
-                x2={last}
-                y1={top - tick}
-                y2={top - tick}
-                vectorEffect="non-scaling-stroke"
-              />
-            ))}
-            {hovered === undefined ? null : (
-              <line
-                className="settingsUsage-crosshair"
-                x1={hovered}
-                x2={hovered}
-                y1={0}
-                y2={top}
-                vectorEffect="non-scaling-stroke"
-              />
-            )}
-            {/* The biggest line is drawn last, on top. */}
-            {lines.toReversed().map((line) => (
-              <polyline
-                key={line.label}
-                points={line.values.map((value, x) => `${x},${top - value}`).join(" ")}
-                fill="none"
-                stroke={line.color}
-                strokeWidth={1.75}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-                vectorEffect="non-scaling-stroke"
-              />
-            ))}
-          </svg>
-          {day && hovered !== undefined ? (
-            <div
-              className="settingsUsage-tip"
-              data-side={hovered > last / 2 ? "left" : "right"}
-              style={{ "--usage-at": `${(hovered / last) * 100}%` } as CSSProperties}
-            >
-              <span>{formatLongDate(day.date, locale)}</span>
-              {lines.map((line) => (
-                <span key={line.label} className="settingsUsage-tipRow">
-                  <i className="settingsUsage-mixDot" style={{ background: line.color }} />
-                  <span className="settingsUsage-dim">{line.label}</span>
-                  <strong>{number.format(line.values[hovered])}</strong>
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      </div>
-      <UsageDates days={days} />
-      <div className="settingsUsage-legend">
-        {lines.map((line) => (
-          <span key={line.label} className="settingsUsage-mixRow">
-            <i className="settingsUsage-mixDot" style={{ background: line.color }} />
-            <span className="settingsUsage-dim">{line.label}</span>
-            <strong>{number.format(sumOf(line.values))}</strong>
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-}
 
 /** Month and day, with the year once it is not this one. */
 function formatShortDate(date: string, locale: string) {

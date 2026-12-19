@@ -1965,6 +1965,7 @@ class DemoRuntime implements DesktopApi {
       avgTokensPerSession: 116_400,
       avgSessionSeconds: 252,
       activeDays: 124,
+      workspaces: 7,
       promptTokens: 19_909_600,
       completionTokens: 5_000_000,
       cachedPromptTokens: 12_740_000,
@@ -1979,6 +1980,7 @@ class DemoRuntime implements DesktopApi {
         document: { at: "2026-07-21T11:45:00.000Z", count: 1 },
         skill: { at: "2026-08-03T08:20:00.000Z", count: 1 },
         "deep-work": { at: "2026-08-18T15:00:00.000Z", count: 12 },
+        "thirty-days": { at: "2026-08-24T10:00:00.000Z", count: 1 },
         "week-streak": { at: "2026-09-12T12:00:00.000Z", count: 3 },
       },
       modelUsage: {

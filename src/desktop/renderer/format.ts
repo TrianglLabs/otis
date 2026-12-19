@@ -4,11 +4,11 @@ import type { GlobalSessionPickerItem } from "../../app/global-sessions.js"
 import type { UsageTotals } from "../../inference/types.js"
 import type { Translate } from "./i18n/messages/en.js"
 
+/** Tokens in K, M or B to one decimal, a whole number without ".0", as the picker writes them. */
 export function formatTokenCount(tokens: number): string {
-  if (tokens >= 1_000_000_000) return `${(tokens / 1_000_000_000).toFixed(1)}B`
-  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
-  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`
-  return String(tokens)
+  const [size, unit] =
+    tokens >= 1e9 ? [1e9, "B"] : tokens >= 1e6 ? [1e6, "M"] : tokens >= 1e3 ? [1e3, "K"] : [1, ""]
+  return `${(tokens / size).toFixed(1).replace(/\.0$/, "")}${unit}`
 }
 
 /**
@@ -103,37 +103,45 @@ export function formatElapsed(durationMs: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-export type UsageRow = {
-  id: "uncached" | "cached" | "unknown" | "output"
-  label: string
-  tokens: number
-}
+/** A part of a usage bar in ink: the text's color at `percent`, so color stays for state. */
+export const ink = (percent: number) => `color-mix(in srgb, var(--text) ${percent}%, transparent)`
 
 /**
  * Input split into uncached and cached where the server reported a cache count, plain input
- * where it did not, then output. The hit rate covers the reported part only, and is absent
- * without one.
+ * where it did not, then output, each with its ink: cached input darkest, the hit it is, and input
+ * without cache data hatched. The hit rate covers the reported part only, absent without one.
  */
 export function usageBreakdown(usage: UsageTotals, t: Translate, locale: string) {
   const { promptTokens, completionTokens, cachedPromptTokens, cacheReportedPromptTokens } = usage
   const unknown = promptTokens - cacheReportedPromptTokens
-  const rows: UsageRow[] = []
+  const rows: { id: string; label: string; tokens: number; color: string }[] = []
   if (cacheReportedPromptTokens > 0) {
     rows.push(
       {
         id: "uncached",
         label: t("settings.usageUncachedInput"),
         tokens: cacheReportedPromptTokens - cachedPromptTokens,
+        color: ink(56),
       },
-      { id: "cached", label: t("settings.usageCachedInput"), tokens: cachedPromptTokens },
+      {
+        id: "cached",
+        label: t("settings.usageCachedInput"),
+        tokens: cachedPromptTokens,
+        color: ink(86),
+      },
     )
   }
   if (unknown > 0 || cacheReportedPromptTokens === 0) {
     const key =
       cacheReportedPromptTokens > 0 ? "settings.usageInputNoCacheData" : "settings.usageInput"
-    rows.push({ id: "unknown", label: t(key), tokens: unknown })
+    rows.push({ id: "unknown", label: t(key), tokens: unknown, color: "var(--usage-unknown)" })
   }
-  rows.push({ id: "output", label: t("settings.usageOutput"), tokens: completionTokens })
+  rows.push({
+    id: "output",
+    label: t("settings.usageOutput"),
+    tokens: completionTokens,
+    color: ink(36),
+  })
   const hitRate =
     cacheReportedPromptTokens > 0
       ? t("settings.usageCacheHit", {

@@ -333,87 +333,28 @@
   outline: none;
 }
 
-/* A model's facts as tiles that wrap to fit: label, then the figure, then any caption. */
+/* Under a hosted model's scores, its headline figures, the facts as smaller figures in a row
+   under a rule, wrapping when the card is narrow. */
 .modelCard-metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 16px 24px;
   margin: 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--hairline);
 }
 
-/* Tiles share a row evenly and wrap only when the card is too narrow for them. */
 .modelCard-metric {
   display: flex;
-  flex: 1 1 120px;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-lg);
-  background: var(--bg-control);
+  color: var(--text-dim);
+  font-size: var(--text-meta);
 }
 
 .modelCard-metric[data-tip] {
   cursor: help;
-}
-
-.modelCard-metric dt {
-  font-size: var(--text-micro);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-}
-
-.modelCard-caption {
-  color: var(--text-dim);
-  font-size: var(--text-micro);
-  line-height: 1.35;
-}
-
-/* A hosted model's scores: large figures on the accent, each saying where it comes from. */
-.modelCard-scores {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-
-/* The figure large on the left; the score's name over its source beside it. */
-.modelCard-score {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 14px;
-  padding: 12px 16px;
-  border: 1px solid var(--accent-line);
-  border-radius: var(--radius-lg);
-  background: var(--accent-soft);
-}
-
-.modelCard-score dd {
-  grid-row: span 2;
-  margin: 0;
-  color: var(--accent);
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.modelCard-score dt {
-  align-self: end;
-  color: var(--text);
-  font-size: var(--text-ui);
-  font-weight: 500;
-}
-
-.modelCard-score span {
-  align-self: start;
-  color: var(--text-dim);
-  font-size: var(--text-micro);
-  line-height: 1.35;
 }
 
 .modelCard-metric dd {
@@ -422,8 +363,9 @@
   gap: 4px;
   margin: 0;
   color: var(--text);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -438,7 +380,7 @@
   margin: 0;
   font-size: var(--text-ui);
   font-weight: 600;
-  color: var(--text);
+  color: var(--text-dim);
 }
 
 /* Grouped list, as a settings pane groups rows: one rounded surface, hairlines between rows. */

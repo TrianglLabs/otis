@@ -96,7 +96,6 @@
   margin: 0 0 6px;
   font-size: var(--text-body);
   font-weight: 600;
-  letter-spacing: -0.012em;
 }
 
 /* The field's frame on a textarea: the same border and fill, the input's own type. */
@@ -182,7 +181,6 @@
   padding: 16px 0;
   font: inherit;
   font-size: var(--text-body);
-  letter-spacing: -0.01em;
   color: var(--text);
   background: none;
   border: none;
@@ -311,23 +309,24 @@
     border-color var(--motion),
     color var(--motion),
     transform 120ms var(--ease);
-  border-radius: var(--radius);
+  /* Capsules, like the segmented controls beside them. */
+  border-radius: var(--radius-pill);
 }
 
 .btn-md {
-  height: 28px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 14px;
 }
 
 .btn-lg {
-  height: 36px;
-  padding: 0 20px;
+  height: 38px;
+  padding: 0 22px;
   font-size: var(--text-body);
 }
 
 .btn-sm {
-  height: 24px;
-  padding: 0 9px;
+  height: 26px;
+  padding: 0 11px;
   font-size: var(--text-meta);
 }
 
@@ -550,7 +549,6 @@
   margin: 20px 0 8px;
   font-weight: 600;
   line-height: 1.3;
-  letter-spacing: -0.015em;
 }
 
 /* Headings and tables scale with the prose size they sit in. */
@@ -884,7 +882,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 6px 10px;
+  padding: 7px 12px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   background: var(--bg-surface);
@@ -963,12 +961,15 @@
     background var(--motion);
 }
 
+/* On is drawn in ink, not the accent: a list of settings reads calm, and the accent is left to
+   what needs attention. The knob takes the page's color so it stays a cutout on either ink. */
 .toggle-on {
-  background: var(--accent);
+  background: var(--text);
 }
 
 .toggle-on .toggle-knob {
   translate: 13px 0;
+  background: var(--bg);
 }
 
 /* Find bar: over a Canvas document or a session's transcript. */
@@ -1014,6 +1015,87 @@
 
 ::highlight(otis-find-current) {
   background: color-mix(in srgb, var(--orange) 60%, transparent);
+}
+
+/* Headline figures in one row, each a label over a large, light number over a note, its unit
+   stepping back so the number reads first. Usage, Achievements and model cards lead with them. */
+.statFigures {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 24px;
+  margin: 0;
+}
+
+.statFigure {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: var(--text-meta);
+}
+
+.statFigure > strong,
+.statFigure > dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 40px;
+  font-weight: 300;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Today's figure is the one in view, so the accent marks it. */
+.statFigure[data-today="true"] > strong {
+  color: var(--accent);
+}
+
+.statFigure-unit {
+  margin-left: 0.04em;
+  opacity: 0.45;
+}
+
+/* The Otis mark's tile, in Usage's matrix, the context meter and Achievements' goals: square, an
+   eighth rounded, faint while empty, ink when filled, a remainder at the tone of the mark's side
+   face. Its row or column sets --tile and the spacing. */
+.tile {
+  width: var(--tile);
+  height: var(--tile);
+  border-radius: calc(var(--tile) / 8);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  transition: background-color var(--motion);
+}
+
+.tile[data-fill] {
+  background: var(--text);
+}
+
+.tile[data-fill="part"] {
+  background: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
+/* A whole's parts as one bar of ink, a sliver of page between them, each keyed by a swatch. */
+.partsBar {
+  display: flex;
+  gap: 3px;
+  height: 8px;
+}
+
+.partsBar > i {
+  display: block;
+  flex-basis: 0;
+  min-width: 4px;
+  border-radius: var(--radius-pill);
+}
+
+.swatch {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
 }
 
 /* Determinate progress as a thin capsule, the fill eased so one-percent steps read as motion. */

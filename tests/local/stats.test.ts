@@ -594,7 +594,9 @@ describe("achievements", () => {
         }),
       ])
     }
-    const { achievements } = await calculateLocalStats({ sessionsRoot: root, now })
+    const { achievements, workspaces } = await calculateLocalStats({ sessionsRoot: root, now })
+    // Eleven workspaces had prompts, the count the Achievements page tiles toward ten with.
+    expect(workspaces).toBe(11)
     // The tenth distinct workspace opens on the tenth day; the thirtieth active day is the last.
     expect(achievements["ten-workspaces"]).toEqual({
       at: localISO(new Date(2026, 6, 10), 0),

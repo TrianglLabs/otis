@@ -870,7 +870,7 @@ describe("AppShell settings navigation", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
     fireEvent.click(screen.getByRole("tab", { name: "Compare" }))
     const page = within(screen.getByRole("tabpanel", { name: "Models" }))
-    await page.findByText("Pareto front", { selector: ".settingsPareto-title" })
+    await page.findByRole("heading", { name: "Pareto front" })
 
     // Ranked by score; GLM 5.3 at Together's price, blended three input to one output.
     const rows = [...document.querySelectorAll("button.settingsCompare-row")]
@@ -914,6 +914,7 @@ describe("AppShell settings navigation", () => {
     const tip = document.querySelector(".settingsPareto-tip") as HTMLElement
     expect(tip.textContent).toContain("Pricey")
     expect(tip.textContent).toContain("Intelligence40")
+    expect(pricey.classList.contains("picked")).toBe(true)
     fireEvent.pointerLeave(canvas)
     expect(document.querySelector(".settingsPareto-tip")).toBeNull()
 
@@ -923,11 +924,11 @@ describe("AppShell settings navigation", () => {
     const card = within(dialog)
     expect(card.getByText("Z.ai · Together AI")).toBeTruthy()
     expect(card.getByText("Best at its price")).toBeTruthy()
-    // Each score in a tile of its own, saying where it comes from.
-    const scores = [...dialog.querySelectorAll(".modelCard-score")].map((tile) => tile.textContent)
+    // Each score a headline figure: its name, the figure, then where it comes from.
+    const scores = [...dialog.querySelectorAll(".statFigure")].map((tile) => tile.textContent)
     expect(scores).toEqual([
-      "51IntelligenceArtificial Analysis Intelligence Index",
-      "91%GPQAOpenRouter's GPQA Diamond accuracy, at $0.01 a question",
+      "Intelligence51Artificial Analysis Intelligence Index",
+      "GPQA91%OpenRouter's GPQA Diamond accuracy, at $0.01 a question",
     ])
     expect(page.getByRole("region", { name: "Best for" })).toBeTruthy()
     fireEvent.click(card.getByRole("button", { name: "Models" }))
@@ -1297,6 +1298,7 @@ describe("AppShell settings navigation", () => {
             avgTokensPerSession: 61_763,
             avgSessionSeconds: 252,
             activeDays: 11,
+            workspaces: 3,
             promptTokens: 1_119_400,
             completionTokens: 362_900,
             cachedPromptTokens: 700_000,
@@ -1332,63 +1334,76 @@ describe("AppShell settings navigation", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Usage" }))
 
     const usage = screen.getByRole("region", { name: "Usage" })
-    expect(within(usage).getByText("1.5M")).toBeTruthy()
-    const metrics = [...usage.querySelectorAll(".settingsUsage-metric")].map((e) => e.textContent)
-    expect(metrics).toEqual(expect.arrayContaining(["24Sessions", "11Active days", "44.0kToday"]))
-    // GLM's 819.4k prompt tokens came with a cache count, so the hit rate is 700k of those; Qwen's
-    // 300k have no cache data and are neither hit nor miss.
+    // Four figures, each a label, a number and a note; today's is the one marked.
+    const figures = [...usage.querySelectorAll(".statFigure")]
+    expect(figures.map((e) => e.textContent)).toEqual([
+      "All-time tokens1.5MRecorded locally across all providers",
+      "Today44KSeptember 19, 2026",
+      "Sessions2461.8K tokens per session · 4m active per session",
+      "Current streak4Active days 11",
+    ])
+    expect(figures.map((e) => e.getAttribute("data-today"))).toEqual([null, "true", null, null])
+    // The figure's unit is set apart so it can step back.
+    expect(figures[0].querySelector(".statFigure-unit")?.textContent).toBe("M")
+    // Each part of a key: its name and amount.
+    const key = (within: Element) =>
+      [...within.querySelectorAll(".settingsUsage-key > span")].map((e) => e.textContent)
+    // GLM's 819.4K prompt tokens came with a cache count, so the hit rate is 700K of those; Qwen's
+    // 300K have no cache data and are neither hit nor miss.
     expect(within(usage).getByText("85% cache hit")).toBeTruthy()
-    const mix = within(usage).getByText("Token mix").closest(".settingsUsage-mix") as HTMLElement
-    const legend = [...mix.querySelectorAll(".settingsUsage-mixRow")].map((e) => e.textContent)
-    expect(legend).toEqual([
-      "Uncached input119.4k8%",
-      "Cached input700.0k47%",
-      "Input without cache data300.0k20%",
-      "Output362.9k24%",
+    const mix = within(usage).getByText("Token mix").closest(".settingsGroup") as HTMLElement
+    expect(key(mix)).toEqual([
+      "Uncached input119.4K",
+      "Cached input700K",
+      "Input without cache data300K",
+      "Output362.9K",
     ])
-    // The bar's segments follow the legend, each as wide as its share of every counted token.
-    const segments = [...usage.querySelectorAll<HTMLElement>(".settingsUsage-mixSegment")]
-    expect(segments.map((e) => e.className.split(" ")[1])).toEqual([
-      "settingsUsage-mix-uncached",
-      "settingsUsage-mix-cached",
-      "settingsUsage-mix-unknown",
-      "settingsUsage-mix-output",
+    // Models list biggest first: where each ran, its share, its split (cached when reported).
+    const models = [...usage.querySelectorAll(".settingsUsage-model")].map((model) => [
+      model.querySelector(".settingsUsage-name")?.textContent,
+      model.querySelector<HTMLElement>(".settingsUsage-where")?.title,
+      model.querySelector(".settingsRow-meta")?.textContent,
+      model.querySelector(".settingsUsage-total")?.textContent,
     ])
-    expect(segments.map((e) => Number(e.style.flexGrow).toFixed(3))).toEqual([
-      "0.081",
-      "0.472",
-      "0.202",
-      "0.245",
+    expect(models).toEqual([
+      ["GLM-5.3", "Hosted", "73% · 819.4K in · 700K cached · 262.9K out", "1.1M"],
+      ["Qwen3.8 27B", "Local", "27% · 300K in · 100K out", "400K"],
     ])
-    // Models list biggest first, with their input and output split, cached when reported.
-    const models = [...usage.querySelectorAll(".settingsUsage-modelName")].map((e) => e.textContent)
-    expect(models).toEqual(["GLM-5.3", "Qwen3.8 27B"])
-    const where = [...usage.querySelectorAll<HTMLElement>(".settingsUsage-modelWhere")].map(
-      (e) => e.title,
-    )
-    expect(where).toEqual(["Hosted", "Local"])
-    expect(within(usage).getByText("300.0k in · 100.0k out")).toBeTruthy()
-    expect(within(usage).getByText("819.4k in · 700.0k cached · 262.9k out")).toBeTruthy()
-    expect(usage.querySelectorAll(".settingsUsage-bar")).toHaveLength(2)
-    const activityBars = within(usage).getAllByRole("button")
-    fireEvent.pointerEnter(activityBars[0])
-    expect(within(usage).getByText("September 18, 2026: 12,000 tokens")).toBeTruthy()
-    fireEvent.pointerLeave(activityBars[0])
-    expect(within(usage).queryByText("September 18, 2026: 12,000 tokens")).toBeNull()
 
-    // Messages, tools and skills over the days shown, each with its total and a legend line apiece.
-    const chart = (title: string) => {
-      const band = within(usage).getByText(title).closest(".settingsUsage-chartCard") as HTMLElement
-      const legend = [...band.querySelectorAll(".settingsUsage-mixRow")].map((e) => e.textContent)
-      return { total: band.querySelector(".settingsUsage-count")?.textContent, legend }
+    // The matrix opens on tokens: a tile is a round 10K so the busiest day, 44K, fits its rows, as
+    // four whole tiles and a lighter one for the rest. Today is marked until another day is hovered.
+    // The scale reads as a key: a tile, then what it counts.
+    const chart = () => within(usage).getByRole("tabpanel")
+    expect(chart().querySelector(".settingsUsage-sum")?.textContent).toBe("56K")
+    expect(chart().querySelector(".settingsUsage-scale")?.textContent).toBe("10K")
+    const days = [...chart().querySelectorAll(".settingsUsage-day")]
+    const fills = (day: Element) =>
+      [...day.querySelectorAll("i")].map((dot) => dot.getAttribute("data-fill") ?? "-").join(" ")
+    expect(days.map(fills)).toEqual([
+      "whole part - - - - - -",
+      "whole whole whole whole part - - -",
+    ])
+    expect(days.map((day) => day.getAttribute("data-active"))).toEqual([null, "true"])
+    fireEvent.pointerEnter(days[0])
+    expect(days.map((day) => day.getAttribute("data-active"))).toEqual(["true", null])
+    const tip = chart().querySelector(".settingsUsage-tip")
+    expect(tip?.textContent).toBe("September 18, 2026Tokens12,000")
+    fireEvent.pointerLeave(chart().querySelector(".settingsUsage-tiles") as Element)
+    expect(chart().querySelector(".settingsUsage-tip")).toBeNull()
+
+    // Messages, tools and skills over the days shown, each with a key of its parts.
+    const pick = (name: string) => {
+      fireEvent.click(within(usage).getByRole("tab", { name }))
+      return [chart().querySelector(".settingsUsage-sum")?.textContent, key(chart())]
     }
-    expect(chart("Messages")).toEqual({ total: "6", legend: ["GLM-5.35", "Qwen3.8 27B1"] })
+    expect(pick("Messages")).toEqual(["6", ["GLM-5.35", "Qwen3.8 27B1"]])
     // Delegation has no group of its own and counts as other.
-    expect(chart("Tool activity")).toEqual({
-      total: "11",
-      legend: ["Reading files4", "Editing files3", "Commands2", "Web1", "Other1"],
-    })
-    expect(chart("Skills used")).toEqual({ total: "1", legend: ["docx1"] })
+    expect(pick("Tool activity")).toEqual([
+      "11",
+      ["Reading files4", "Editing files3", "Commands2", "Web1", "Other1"],
+    ])
+    // One series needs no key.
+    expect(pick("Skills used")).toEqual(["1", []])
     expect(within(usage).getByText("Last 30 days")).toBeTruthy()
     fireEvent.click(within(usage).getByRole("tab", { name: "7d" }))
     expect(within(usage).getByText("Last 7 days")).toBeTruthy()
@@ -1426,12 +1441,15 @@ describe("AppShell settings navigation", () => {
             avgTokensPerSession: 200,
             avgSessionSeconds: 60,
             activeDays: 1,
+            workspaces: 1,
             promptTokens: 600,
             completionTokens: 0,
             cachedPromptTokens: 0,
             cacheReportedPromptTokens: 0,
             todayTokens: 600,
-            recentActivity: [],
+            recentActivity: [
+              { date: "2026-09-19", tokens: 600, messages: {}, tools: {}, skills: {} },
+            ],
             modelUsage: {
               // No family names Ergo; only the id's organization says it is Amazon's.
               "Amazon Ergo": usage(300, "amazon/ergo-1.0"),
@@ -1447,7 +1465,7 @@ describe("AppShell settings navigation", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Usage" }))
 
     const rows = [...document.querySelectorAll(".settingsUsage-model")]
-    expect(rows.map((row) => row.querySelector(".settingsUsage-modelName")?.textContent)).toEqual([
+    expect(rows.map((row) => row.querySelector(".settingsUsage-name")?.textContent)).toEqual([
       "Amazon Ergo",
       "RadixArk: DaisyRose 27B",
       "Mystery 7B",
@@ -1468,6 +1486,7 @@ describe("AppShell settings navigation", () => {
       avgTokensPerSession: 10,
       avgSessionSeconds: 5,
       activeDays: 1,
+      workspaces: 4,
       promptTokens: 6,
       completionTokens: 4,
       cachedPromptTokens: 0,
@@ -1501,7 +1520,34 @@ describe("AppShell settings navigation", () => {
     expect(screen.getByText("×2")).toBeTruthy()
     expect(screen.getAllByText("Hidden")).toHaveLength(1)
     expect(document.querySelectorAll('.achievement[data-new="true"]')).toHaveLength(1)
-    expect(screen.getAllByText("Locked")).toHaveLength(10)
+    // Headline figures over the medal columns: medals, times and secrets earned, the streak.
+    expect(
+      [...document.querySelectorAll(".achievementsPage .statFigure")].map((f) => f.textContent),
+    ).toEqual([
+      "Earned2/12Latest: Night owl",
+      "Times earned3Repeats included",
+      "Secrets found1/2Hidden until earned",
+      "Current streak1Active days 1",
+    ])
+    // A counted medal still locked shows the way there as tiles, the steps taken filled.
+    const goals = [...document.querySelectorAll(".achievement")].flatMap((medal) => {
+      const dots = [...medal.querySelectorAll(".achievement-goal > i")]
+      if (!dots.length) return []
+      return [
+        [
+          medal.querySelector(".achievement-title")?.textContent,
+          dots.length,
+          dots.filter((dot) => dot.hasAttribute("data-fill")).length,
+          medal.querySelector(".achievement-date")?.textContent,
+        ],
+      ]
+    })
+    expect(goals).toEqual([
+      ["On a roll", 7, 1, "1 of 7"],
+      ["Well traveled", 10, 4, "4 of 10"],
+      ["Regular", 30, 1, "1 of 30"],
+    ])
+    expect(screen.getAllByText("Locked")).toHaveLength(7)
     expect(api.markAchievementsSeen).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("tab", { name: "General" }))
     expect(api.markAchievementsSeen).toHaveBeenCalledOnce()
@@ -1581,6 +1627,7 @@ describe("AppShell settings navigation", () => {
       avgTokensPerSession: 0,
       avgSessionSeconds: 0,
       activeDays: 0,
+      workspaces: 0,
       promptTokens: 0,
       completionTokens: 0,
       cachedPromptTokens: 0,
@@ -4036,7 +4083,11 @@ describe("context ring", () => {
       (cell) => cell.textContent,
     )
     expect(document.querySelector(".contextMeter-section")?.textContent).toBe("Context50% used")
-    expect(rows).toEqual(["Used", "26.2k", "Auto-compact at", "52.4k"])
+    expect(rows).toEqual(["Used", "26.2K", "Auto-compact at", "52.4K"])
+    // The share as a row of tiles, half of them filled.
+    const tiles = [...document.querySelectorAll(".contextMeter-tiles > i")]
+    expect(tiles).toHaveLength(24)
+    expect(tiles.filter((tile) => tile.hasAttribute("data-fill"))).toHaveLength(12)
     // The ring sits in the composer beside the model, not in the header, and turns amber near the
     // compaction point.
     const ring = document.querySelector(".composer-footer .contextRing") as HTMLElement
@@ -4132,19 +4183,29 @@ describe("context ring", () => {
       [...list.children].map((cell) => cell.textContent),
     )
     expect(rows).toEqual([
-      ["Used", "18.0k", "Auto-compact at", "32.8k"],
-      ["Uncached input", "900", "Cached input", "17.1k", "Output", "600"],
+      ["Used", "18K", "Auto-compact at", "32.8K"],
+      ["Uncached input", "900", "Cached input", "17.1K", "Output", "600"],
       [
         "Uncached input",
-        "30.0k",
+        "30K",
         "Cached input",
-        "10.0k",
+        "10K",
         "Input without cache data",
-        "20.0k",
+        "20K",
         "Output",
-        "2.0k",
+        "2K",
       ],
     ])
+    // Each usage is a bar of ink over its parts, a part's segment as wide as its tokens, and each
+    // row keyed by a swatch.
+    const bars = [...popover.querySelectorAll(".partsBar")].map((bar) =>
+      [...bar.children].map((part) => (part as HTMLElement).style.flexGrow),
+    )
+    expect(bars).toEqual([
+      ["900", "17100", "600"],
+      ["30000", "10000", "20000", "2000"],
+    ])
+    expect(popover.querySelectorAll(".contextMeter-rows .swatch")).toHaveLength(7)
     // Speed stays the composer's readout, for local models only.
     expect(document.querySelector(".composer-speed")?.textContent).toBe("42 tok/s")
     expect(document.querySelector(".composer-speed")?.getAttribute("title")).toBe(
@@ -4165,7 +4226,7 @@ describe("context ring", () => {
     expect(lists).toHaveLength(3)
     expect([...lists[1].children].map((cell) => cell.textContent)).toEqual([
       "Input",
-      "1.2k",
+      "1.2K",
       "Output",
       "50",
     ])
