@@ -194,6 +194,7 @@ export const uk: Messages = {
   "settings.hubNeeds": "потребує {{memory}}, більше, ніж має цей комп'ютер",
   "settings.hubGet": "Завантажити",
   "settings.hubDownloaded": "Завантажено",
+  "settings.hubUpdate": "Оновити",
   "settings.hubCancel": "Скасувати завантаження {{name}}",
   "settings.hubNoTools":
     "Шаблон чату цієї моделі не приймає інструментів, тож вона не може користуватися інструментами Otis.",
@@ -206,6 +207,7 @@ export const uk: Messages = {
   "settings.hubTrending": "Популярне",
   "settings.hubLarge": "Завелика для цього комп'ютера",
   "settings.hubRemove": "Вилучити {{name}}",
+  "settings.hubUpdateName": "Оновити {{name}}",
   "settings.llamaCurrent": "Актуальна",
   "settings.llamaAvailable": "Доступне оновлення",
   "settings.llamaTested": "Перевірена з цією версією Otis",

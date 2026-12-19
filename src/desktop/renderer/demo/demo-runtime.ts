@@ -889,7 +889,6 @@ function demoRepo(
   }
 }
 
-/** What the demo finds on Hugging Face, trending first. */
 /**
  * What Compare shows of the demo's hosted models, by score key: the intelligence index, GPQA
  * accuracy and cost per question, then input and output dollars per million tokens.
@@ -909,6 +908,7 @@ const DEMO_BENCHMARKS: Record<string, [number, number, number, number, number]> 
   inkling2mini: [52, 0.68, 0.006, 0.08, 0.3],
 }
 
+/** What the demo finds on Hugging Face, trending first. */
 const DEMO_HUB_REPOS: HubRepoView[] = [
   demoRepo("unsloth/Qwen4-35B-A3B-GGUF", 35, 1_048_576, 37_639_329, "fits"),
   demoRepo("unsloth/DeepSeek-V4.1-Flash-1214-GGUF", 748, 1_048_576, 12_480_112, "large"),
@@ -923,10 +923,14 @@ const DEMO_HUB_REPOS: HubRepoView[] = [
 
 /**
  * A demo repository's quantizations against a 36 GB Mac: weights plus about 3 GB of cache and
- * buffers at the window that fits, the largest that leaves 32K of context recommended.
+ * buffers, the largest that fits short of BF16 recommended. A repository the lists show has
+ * their size and window; a linked one is sized by its name and is a text model.
  */
 function demoHubModel(repo: string): HubModelView {
-  const billions = Number(/(\d+(?:\.\d+)?)B/.exec(repo)?.[1] ?? 9)
+  const listed = DEMO_HUB_REPOS.find((entry) => entry.id === repo)
+  const billions = listed?.parameters
+    ? listed.parameters / 1e9
+    : Number(/(\d+(?:\.\d+)?)B/.exec(repo)?.[1] ?? 9)
   const gib = 1024 ** 3
   const budget = 27 * gib
   const quants = (
@@ -953,13 +957,12 @@ function demoHubModel(repo: string): HubModelView {
       contextLength: fits ? 65_536 : 8_192,
       memoryBytes,
       downloaded: false,
+      update: false,
       recommended: false,
     }
   })
   const best = quants.filter((quant) => quant.fits && quant.quant !== "BF16").at(-1)
   if (best) best.recommended = true
-  // As the lists showed it; a linked repository the demo does not list is a text model.
-  const listed = DEMO_HUB_REPOS.find((entry) => entry.id === repo)
   return {
     repo,
     displayName: repo.slice(repo.indexOf("/") + 1).replace(/-GGUF$/, ""),
@@ -967,6 +970,37 @@ function demoHubModel(repo: string): HubModelView {
     supportsImageInput: listed?.supportsImageInput ?? false,
     templateTakesTools: true,
     quants,
+  }
+}
+
+/** A downloaded model from Hugging Face whose repository has changed it since, to update. */
+const DEMO_OUTDATED = "hf.co/ggml-org/Ornith-1.5-4B-GGUF:Q8_0"
+
+/** A quantization from the demo's Hugging Face as the local list shows it once added. */
+function demoAddedChoice(id: string): LocalPickerChoice {
+  const model = demoHubModel(id.slice("hf.co/".length, id.lastIndexOf(":")))
+  const quant = model.quants.find((entry) => entry.id === id)
+  if (!quant) throw new Error(`The demo's Hugging Face has no ${id}.`)
+  const gigabytes = Math.round(quant.memoryBytes / 1024 ** 3)
+  return {
+    kind: "model",
+    provider: "local",
+    id,
+    displayName: model.displayName,
+    contextLength: quant.contextLength,
+    supportsImageInput: model.supportsImageInput,
+    available: quant.fits,
+    recommended: false,
+    availabilityLabel: quant.fits
+      ? `Est. ${quant.contextLength / 1024}K · ${quant.quant} · ${gigabytes} GB`
+      : `Needs ${gigabytes} GB`,
+    quant: quant.quant,
+    memoryBytes: quant.memoryBytes,
+    hasDownloadedPacking: false,
+    cpuOffload: false,
+    downloaded: false,
+    added: true,
+    active: false,
   }
 }
 
@@ -1677,20 +1711,23 @@ class DemoRuntime implements DesktopApi {
     },
   ]
   /** Quantizations added from the demo's Hugging Face, after the curated rows. */
-  #added: LocalPickerChoice[] = []
+  #added: LocalPickerChoice[] = [demoAddedChoice(DEMO_OUTDATED)]
   /** Their downloads in progress, by id. */
   readonly #downloadTimers = new Map<string, ReturnType<typeof setInterval>>()
+  /** Downloaded ones whose repository has changed their files since. */
+  readonly #outdated = new Set([DEMO_OUTDATED])
   #llamaCpp: LlamaCppStatus = {
     build: "b13489",
     tested: "b13489",
     latest: "b13518",
     autoUpdate: false,
   }
-  #downloadedLocalIds = new Set(
-    DEMO_MODELS.filter((item) => item.provider === "local" && item.downloaded).map(
+  #downloadedLocalIds = new Set([
+    ...DEMO_MODELS.filter((item) => item.provider === "local" && item.downloaded).map(
       (item) => item.id,
     ),
-  )
+    DEMO_OUTDATED,
+  ])
 
   async getWindowState() {
     return this.hostApi?.getWindowState() ?? { fullscreen: false }
@@ -3655,40 +3692,18 @@ class DemoRuntime implements DesktopApi {
     // Reading a header by range takes a moment for real.
     await new Promise((resolve) => setTimeout(resolve, 700))
     const model = demoHubModel(repo)
-    const downloaded = (id: string) => this.#downloadedLocalIds.has(id)
-    return { ...model, quants: model.quants.map((q) => ({ ...q, downloaded: downloaded(q.id) })) }
+    const quants = model.quants.map((quant) => ({
+      ...quant,
+      downloaded: this.#downloadedLocalIds.has(quant.id),
+      update: this.#downloadedLocalIds.has(quant.id) && this.#outdated.has(quant.id),
+    }))
+    return { ...model, quants }
   }
 
   async addLocalModel(id: string): Promise<SessionOpResult> {
-    const repo = id.slice("hf.co/".length, id.lastIndexOf(":"))
-    const model = demoHubModel(repo)
-    const quant = model.quants.find((entry) => entry.id === id)
-    if (!quant)
-      return { ok: false, reason: "The repository no longer publishes that quantization." }
-    this.#added = [
-      ...this.#added.filter((item) => item.id !== id),
-      {
-        kind: "model",
-        provider: "local",
-        id,
-        displayName: model.displayName,
-        contextLength: quant.contextLength,
-        supportsImageInput: model.supportsImageInput,
-        available: quant.fits,
-        recommended: false,
-        availabilityLabel: quant.fits
-          ? `Est. ${quant.contextLength / 1024}K · ${quant.quant} · ${Math.round(quant.memoryBytes / 1024 ** 3)} GB`
-          : `Needs ${Math.round(quant.memoryBytes / 1024 ** 3)} GB`,
-        quant: quant.quant,
-        memoryBytes: quant.memoryBytes,
-        hasDownloadedPacking: false,
-        cpuOffload: false,
-        downloaded: false,
-        added: true,
-        active: false,
-      },
-    ]
-    // Downloads at a pace that shows the ring filling, then verifies, as the real one does.
+    if (!this.#downloadedLocalIds.has(id))
+      this.#added = [...this.#added.filter((item) => item.id !== id), demoAddedChoice(id)]
+    // Downloads at a pace that shows the ring filling, as the real one does.
     let percent = 0
     const step = (status?: ModelPickerStatus) => {
       const { [id]: _, ...rest } = this.#state.modelDownloads
@@ -3705,11 +3720,31 @@ class DemoRuntime implements DesktopApi {
         clearInterval(this.#downloadTimers.get(id))
         this.#downloadTimers.delete(id)
         this.#downloadedLocalIds.add(id)
+        this.#outdated.delete(id)
         step()
       }, 200),
     )
     step({ kind: "progress", label: "Downloading 0%", percent: 0 })
     return { ok: true }
+  }
+
+  async cancelModelDownload(id: string) {
+    this.#stopDownload(id)
+    // A new model goes; an updating one stays as it was.
+    if (!this.#downloadedLocalIds.has(id))
+      this.#added = this.#added.filter((item) => item.id !== id)
+    this.#emitStatus()
+  }
+
+  async checkLocalModelUpdates() {
+    return [...this.#outdated].filter((id) => this.#downloadedLocalIds.has(id))
+  }
+
+  #stopDownload(id: string) {
+    clearInterval(this.#downloadTimers.get(id))
+    this.#downloadTimers.delete(id)
+    const { [id]: _, ...rest } = this.#state.modelDownloads
+    this.#state = { ...this.#state, modelDownloads: rest }
   }
 
   async getLlamaCpp(): Promise<LlamaCppStatus> {
@@ -3739,17 +3774,6 @@ class DemoRuntime implements DesktopApi {
   }
 
   async deleteLocalModel(id: string): Promise<ModelSelectResult> {
-    // Cancelling a download needs no idle runtime and leaves nothing to wait for.
-    const download = this.#downloadTimers.get(id)
-    if (download) {
-      clearInterval(download)
-      this.#downloadTimers.delete(id)
-      this.#added = this.#added.filter((item) => item.id !== id)
-      const { [id]: _, ...rest } = this.#state.modelDownloads
-      this.#state = { ...this.#state, modelDownloads: rest }
-      this.#emitStatus()
-      return { ok: true }
-    }
     if (this.#state.busy)
       return { ok: false, reason: "Finish the current work before deleting a model." }
     const known = [...DEMO_MODELS, ...this.#added].some(
@@ -3758,7 +3782,9 @@ class DemoRuntime implements DesktopApi {
     if (!known) return { ok: false, reason: "That model is not in the local catalog." }
     // Slow enough to review the pending state, like deleting hundreds of GBs for real.
     await new Promise((resolve) => setTimeout(resolve, 1200))
+    this.#stopDownload(id)
     this.#downloadedLocalIds.delete(id)
+    this.#outdated.delete(id)
     this.#added = this.#added.filter((item) => item.id !== id)
     // Deleting the active managed model clears the selection, like the real runtime.
     const deletingActive = this.#state.model?.provider === "local" && this.#state.model.id === id

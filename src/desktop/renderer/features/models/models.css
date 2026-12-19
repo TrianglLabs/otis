@@ -333,9 +333,6 @@
   outline: none;
 }
 
-/* A hosted model whose provider wrote nothing about it. */
-/* The figures strip: equal columns divided by hairlines, label above value, as a store listing
-   lays out its facts. */
 /* A model's facts as tiles that wrap to fit: label, then the figure, then any caption. */
 .modelCard-metrics {
   display: flex;

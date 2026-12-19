@@ -188,6 +188,7 @@ export const ja: Messages = {
   "settings.hubNeeds": "{{memory}} が必要で、このコンピュータには足りません",
   "settings.hubGet": "ダウンロード",
   "settings.hubDownloaded": "ダウンロード済み",
+  "settings.hubUpdate": "更新",
   "settings.hubCancel": "{{name}} のダウンロードをキャンセル",
   "settings.hubNoTools":
     "このモデルのチャットテンプレートはツールを受け付けないため、Otis のツールを使えません。",
@@ -200,6 +201,7 @@ export const ja: Messages = {
   "settings.hubTrending": "話題",
   "settings.hubLarge": "このコンピュータには大きすぎる",
   "settings.hubRemove": "{{name}} を削除",
+  "settings.hubUpdateName": "{{name}} を更新",
   "settings.llamaCurrent": "最新",
   "settings.llamaAvailable": "アップデートあり",
   "settings.llamaTested": "このバージョンの Otis でテスト済み",

@@ -144,6 +144,8 @@ export const DESKTOP_CHANNELS = {
   searchHuggingFace: "desktop:search-hugging-face",
   getHuggingFaceModel: "desktop:get-hugging-face-model",
   addLocalModel: "desktop:add-local-model",
+  cancelModelDownload: "desktop:cancel-model-download",
+  checkLocalModelUpdates: "desktop:check-local-model-updates",
   getLlamaCpp: "desktop:get-llama-cpp",
   setLlamaCppBuild: "desktop:set-llama-cpp-build",
   setLlamaCppAutoUpdate: "desktop:set-llama-cpp-auto-update",
@@ -275,10 +277,7 @@ export type DesktopStatus = {
    * picker can show the failure.
    */
   modelLoad: { modelId: string; status: ModelPickerStatus } | null
-  /**
-   * Models from Hugging Face downloading since they were added, by id: progress, or the error
-   * that stopped one, until it is retried or removed.
-   */
+  /** As the application's `AppStatus.modelDownloads`. */
   modelDownloads: Record<string, ModelPickerStatus>
   /** The session's delegated runs, oldest first. */
   subagents: SubagentSummary[]
@@ -652,9 +651,13 @@ export type DesktopApi = {
   getHuggingFaceModel(repo: string): Promise<HubModelView>
   /**
    * Adds a quantization by its `hf.co/` id to the local models and starts its download, whose
-   * progress is in `modelDownloads`; `deleteLocalModel` stops it.
+   * progress is in `modelDownloads`. On a downloaded one, it updates it to the newest commit.
    */
   addLocalModel(id: string): Promise<SessionOpResult>
+  /** Stops a download: a new model goes with it; an updating one stays as it was. */
+  cancelModelDownload(id: string): Promise<void>
+  /** Downloaded Hugging Face models whose repository has changed their files, by id. */
+  checkLocalModelUpdates(): Promise<string[]>
   /** The llama.cpp build local models run on, the tested one, and the newest upstream. */
   getLlamaCpp(): Promise<LlamaCppStatus>
   /** Moves to the newest llama.cpp build or back to the tested one, restarting a local model. */

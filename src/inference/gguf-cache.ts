@@ -18,6 +18,7 @@ import { dirname, join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { llamaModelCacheDirectory } from "../local/paths.js"
 import { describeError } from "./errors.js"
+import { HUB, hubHeaders } from "./huggingface.js"
 import {
   ADDED_MODEL_PREFIX,
   LOCAL_MODELS,
@@ -54,7 +55,7 @@ function modelCacheRoot(dataDirectory?: string) {
 function localGgufPath(model: LocalModelSpec, file: LocalGgufFile, dataDirectory?: string) {
   const root = modelCacheRoot(dataDirectory)
   return model.id.startsWith(ADDED_MODEL_PREFIX)
-    ? join(root, "huggingface", localFileSource(model, file).repo, file.name)
+    ? join(root, "huggingface", model.ggufRepo, file.name)
     : join(root, file.name)
 }
 
@@ -121,20 +122,25 @@ export async function removeRetiredLocalModels(dataDirectory?: string) {
   )
 }
 
-export async function deleteLocalGguf(model: LocalModelSpec, dataDirectory?: string) {
-  const packings = localModelPackings(model)
-  const destinations = [
-    ...new Set(packings.flatMap((packing) => localGgufPaths(packing, dataDirectory))),
-  ]
-  const primaries = [
-    ...new Set(packings.map((packing) => localGgufPaths(packing, dataDirectory)[0])),
-  ].sort()
-  await Promise.all(
-    primaries.map((primary) => mkdir(dirname(primary), { recursive: true, mode: 0o700 })),
+/**
+ * Removes a model's files, every packing's, except a file one of `kept` also uses: two
+ * quantizations from one repository share its projector.
+ */
+export async function deleteLocalGguf(
+  model: LocalModelSpec,
+  dataDirectory?: string,
+  kept: readonly LocalModelSpec[] = [],
+) {
+  const shared = new Set(
+    kept
+      .filter((other) => other.id !== model.id)
+      .flatMap((other) => localGgufPaths(other, dataDirectory)),
   )
-  const releaseLocks: Array<() => Promise<void>> = []
+  const destinations = localModelPackings(model)
+    .flatMap((packing) => localGgufPaths(packing, dataDirectory))
+    .filter((dest) => !shared.has(dest))
+  const release = await lockAll(destinations)
   try {
-    for (const primary of primaries) releaseLocks.push(await acquireDownloadLock(lockPath(primary)))
     await Promise.all(
       destinations.flatMap((dest) => [
         rm(dest, { force: true }),
@@ -143,8 +149,29 @@ export async function deleteLocalGguf(model: LocalModelSpec, dataDirectory?: str
       ]),
     )
   } finally {
-    for (const release of releaseLocks.reverse()) await release()
+    await release()
   }
+}
+
+/**
+ * Locks every path, in one order so that two holders of overlapping sets, such as quantizations
+ * sharing a projector, cannot deadlock. The returned function releases them.
+ */
+async function lockAll(paths: readonly string[], signal?: AbortSignal) {
+  const releases: Array<() => Promise<void>> = []
+  const release = async () => {
+    for (const unlock of releases.reverse()) await unlock()
+  }
+  try {
+    for (const path of [...new Set(paths)].sort()) {
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+      releases.push(await acquireDownloadLock(lockPath(path), signal))
+    }
+  } catch (error) {
+    await release()
+    throw error
+  }
+  return release
 }
 
 /**
@@ -159,12 +186,10 @@ export async function cloneLocalGguf(
   if (!(await isLocalGgufDownloaded(model, sourceDirectory))) return
   const sources = localGgufPaths(model, sourceDirectory)
   const destinations = localGgufPaths(model, dataDirectory)
-  await mkdir(dirname(destinations[0]), { recursive: true, mode: 0o700 })
-  const releaseLock = await acquireDownloadLock(lockPath(destinations[0]))
+  const releaseLock = await lockAll(destinations)
   try {
     for (const [index, file] of localModelFiles(model).entries()) {
       const dest = destinations[index]
-      await mkdir(dirname(dest), { recursive: true, mode: 0o700 })
       try {
         await stat(dest)
         continue
@@ -218,8 +243,7 @@ export async function ensureLocalGguf(model: LocalModelSpec, options: DownloadGg
   const files = localModelFiles(model)
   const destinations = localGgufPaths(model, options.dataDirectory)
   const totalBytes = localModelWeightBytes(model)
-  await mkdir(dirname(destinations[0]), { recursive: true, mode: 0o700 })
-  const releaseLock = await acquireDownloadLock(lockPath(destinations[0]), options.signal)
+  const releaseLock = await lockAll(destinations, options.signal)
   try {
     let lastReport = ""
     const report = (phase: GgufProgress["phase"], bytes: number) => {
@@ -237,7 +261,6 @@ export async function ensureLocalGguf(model: LocalModelSpec, options: DownloadGg
       const checked = checkedBytes
       const verifying = (hashed: number) => report("verifying", checked + hashed)
       checkedBytes += pinnedFile.size
-      await mkdir(dirname(dest), { recursive: true, mode: 0o700 })
       let verified = await hasPinnedFileSize(dest, pinnedFile.size)
       if (verified && !(await hasMatchingManifest(dest, model, pinnedFile, expectedSha256))) {
         verified = (await sha256File(dest, verifying)) === expectedSha256
@@ -311,11 +334,16 @@ export async function ensureLocalGguf(model: LocalModelSpec, options: DownloadGg
             await delay(DOWNLOAD_RETRY_BASE_MS * attempt, undefined, { signal: options.signal })
           }
         }
-        await rename(work.partial, dest)
-        await writeGgufManifest(dest, model, pinnedFile, expectedSha256)
       }
       completedBytes += pinnedFile.size
       report("download", completedBytes)
+    }
+    // Every part verified before any replaces its file, so an update stopped partway leaves the
+    // version it would replace whole.
+    for (const { dest, partial } of pending) {
+      const pinnedFile = files[destinations.indexOf(dest)]
+      await rename(partial, dest)
+      await writeGgufManifest(dest, model, pinnedFile, normalizedSha256(pinnedFile.sha256))
     }
     if (lastReport !== "download:100") options.onProgress?.({ phase: "download", percent: 100 })
     return destinations[0]
@@ -338,10 +366,7 @@ async function downloadGgufFile(
   progress: (phase: GgufProgress["phase"], fileBytes: number) => void,
 ) {
   options.signal?.throwIfAborted()
-  const env = options.env ?? process.env
-  const headers: Record<string, string> = { "user-agent": "otis" }
-  const token = env.HF_TOKEN?.trim() || env.HUGGING_FACE_HUB_TOKEN?.trim()
-  if (token) headers.authorization = `Bearer ${token}`
+  const headers = hubHeaders(options.env ?? process.env)
   if (resumedBytes > 0) headers.range = `bytes=${resumedBytes}-`
   const source = localFileSource(model, pinnedFile)
   // The stall timer rearms on every chunk; a user's abort keeps its own reason.
@@ -365,7 +390,7 @@ async function downloadGgufFile(
   let response: Response
   try {
     response = await (options.fetch ?? fetch)(
-      `https://huggingface.co/${source.repo}/resolve/${source.revision}/${pinnedFile.name}`,
+      `${HUB}/${source.repo}/resolve/${source.revision}/${pinnedFile.name}`,
       { headers, signal, redirect: "follow" },
     )
   } catch (error) {

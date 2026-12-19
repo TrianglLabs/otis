@@ -637,10 +637,6 @@
 }
 
 /*
- * A catalog's tools sit in one row at the top of its card: the search, the pages, and the
- * show-or-hide-all switch, so nothing floats apart from the list it acts on.
- */
-/*
  * The providers head the list as the card's own tabs, set like the workspace rail's rather than
  * a second capsule strip under the page's: no track, the chosen one raised, inset from the card's
  * corner as the rail's are from its sheet.
@@ -682,6 +678,10 @@
   color: var(--text);
 }
 
+/*
+ * A list's tools sit in one row at the top of its card: the search, the pages, and the
+ * show-or-hide-all switch, so nothing floats apart from the list it acts on.
+ */
 .settingsModels-tools {
   display: flex;
   align-items: center;
@@ -877,7 +877,8 @@
 
 /* Provider forms */
 
-/* Expandable provider rows behave like quiet buttons. */
+/* Rows that open something, a provider's form or a repository's quantizations, are quiet
+   buttons. */
 .settingsRow-expand {
   width: 100%;
   background: none;
@@ -897,7 +898,6 @@
   padding: 0 0 16px;
 }
 
-/* The providers nested under the hosted row, indented like a disclosure's children. */
 /* A hosted provider's logo beside its name and connection line. */
 .settingsProvider-name {
   display: flex;
@@ -1040,21 +1040,14 @@ svg.settingsProvider-mark {
   vertical-align: 1px;
 }
 
-/*
- * Hugging Face: a repository's name sits beside the way back to the results. A quantization this
- * computer cannot hold reads in the error color; the best fit's tag takes the accent.
- */
+/* Hugging Face: a repository's name sits beside the way back to the results. */
 .settingsRow.settingsHub-head {
   justify-content: flex-start;
   gap: 10px;
 }
 
-.settingsHub-misfit {
-  color: var(--pink);
-}
-
-/* Recommendations as tiles on the settings surface: the maker's mark and the fit over the name
-   and its facts. Hover lays the tint over the surface, as a row's does. */
+/* Recommendations as tiles, each a settings surface: the maker's mark over the name and its
+   facts. Hover lays the tint over the surface, as a row's does. */
 .settingsHub-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1067,9 +1060,6 @@ svg.settingsProvider-mark {
   gap: 6px;
   min-width: 0;
   padding: 14px 16px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--bg-elev) 60%, transparent);
   color: var(--text);
   font: inherit;
   font-size: var(--text-ui);
@@ -1185,8 +1175,12 @@ svg.settingsProvider-mark {
   border-top: none;
 }
 
-/* A model's info button sits beside its switch, not between the name and the switch. */
-.settingsModels-info {
+/* A model's icons, its info, update, and remove, sit together beside its switch, as close as
+   the model picker's. */
+.settingsModels-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
 }
 

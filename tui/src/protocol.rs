@@ -426,7 +426,6 @@ pub struct ModelLoad {
 pub struct LoadStatus {
     pub label: String,
     pub kind: String,
-    pub percent: Option<f64>,
 }
 
 /// The focused session as the runtime streams it: the status fields merged as they change, and the

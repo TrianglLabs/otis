@@ -134,7 +134,9 @@ export function parsePermissionConfig(value: unknown, label = "permissions"): Pe
 
 function parsePermissionRule(value: unknown, label = "permission rule"): PermissionRule {
   if (!isRecord(value)) throw new Error(`${label} must be an object.`)
-  const tool = typeof value.tool === "string" ? value.tool.toLowerCase() : ""
+  const named = typeof value.tool === "string" ? value.tool.toLowerCase() : ""
+  // A rule saved while subagents were called coworkers.
+  const tool = named === "wait_coworkers" ? "wait_subagents" : named
   if (tool !== "*" && !(TOOL_NAMES as readonly string[]).includes(tool))
     throw new Error(`${label}.tool must be * or a known tool name.`)
   const effect = value.effect

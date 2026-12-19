@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest"
-import {
-  ggufMetadata,
-  hubModel,
-  hubRepo,
-  modelGeometry,
-  searchHubModels,
-} from "../../src/inference/huggingface.js"
+import { hubCommit, hubModel, hubRepo, searchHubModels } from "../../src/inference/huggingface.js"
 
 /** A vocabulary's worth of strings, which GGUF stores in full and Otis only counts. */
 type Tokens = { tokens: number }
@@ -78,53 +72,53 @@ const dense = (extra: Record<string, Value> = {}) =>
     ...extra,
   })
 
-describe("GGUF metadata", () => {
-  it("reads scalars, numeric arrays, and only the length of a vocabulary", () => {
-    const metadata = ggufMetadata(
-      gguf({
-        "general.architecture": "ornith",
-        "ornith.block_count": 48,
-        "ornith.attention.sliding_window_pattern": [true, false],
-        "ornith.attention.head_count_kv": [8, 0, 8],
-        "tokenizer.ggml.tokens": { tokens: 5 },
-      }),
-    )
-    expect(Object.fromEntries(metadata)).toEqual({
-      "general.architecture": "ornith",
-      "ornith.block_count": 48,
-      "ornith.attention.sliding_window_pattern": [true, false],
-      "ornith.attention.head_count_kv": [8, 0, 8],
-      "tokenizer.ggml.tokens": 5,
-    })
-  })
+/** What `hubModel` reads from a repository of one file, `header` its first bytes. */
+async function read(header: Uint8Array<ArrayBuffer>) {
+  const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    if (url.endsWith("/api/models/owner/model"))
+      return Response.json({ id: "owner/model", sha: "1" })
+    if (url.includes("/tree/"))
+      return Response.json([
+        { type: "file", path: "model-Q4_0.gguf", size: 4e9, lfs: { oid: "0".repeat(64) } },
+      ])
+    const end = Number(new Headers(init?.headers).get("range")?.split("-")[1])
+    return new Response(header.subarray(0, end + 1), { status: 206 })
+  }) as typeof fetch
+  return (await hubModel("owner/model", { fetch: fake, env: {} })).quants[0]
+}
 
-  it("keeps what a cut-off header holds and refuses a file that is not GGUF", () => {
-    const whole = gguf({ "general.architecture": "ornith", "ornith.block_count": 48 })
-    expect(Object.fromEntries(ggufMetadata(whole.subarray(0, whole.length - 2)))).toEqual({
-      "general.architecture": "ornith",
-    })
-    expect(() => ggufMetadata(gguf({}, { magic: 0x12345678 }))).toThrow(
+describe("GGUF headers", () => {
+  it("refuses a file that is not GGUF, or one whose header holds no architecture", async () => {
+    await expect(read(gguf({}, { magic: 0x12345678 }))).rejects.toThrow(
       "The file is not a GGUF model Otis can read.",
     )
-    expect(() => ggufMetadata(gguf({}, { version: 1 }))).toThrow("not a GGUF model")
+    await expect(read(gguf({}, { version: 1 }))).rejects.toThrow("not a GGUF model")
+    await expect(
+      read(gguf({ "general.architecture": "ornith", "ornith.block_count": 4 })),
+    ).rejects.toThrow("Otis could not read the model's architecture from model-Q4_0.gguf.")
   })
 })
 
 describe("model geometry", () => {
-  const geometry = (extra: Record<string, Value>) => modelGeometry(ggufMetadata(dense(extra)))
+  const geometry = async (extra: Record<string, Value>) => {
+    const { nativeContextLength, hiddenSize, vocabSize, attention } = await read(dense(extra))
+    return { nativeContextLength, hiddenSize, vocabSize, attention }
+  }
 
-  it("sizes grouped-query attention from the head counts", () => {
-    expect(geometry({})).toEqual({
+  it("sizes grouped-query attention from the head counts", async () => {
+    expect(await geometry({})).toEqual({
       nativeContextLength: 262_144,
       hiddenSize: 4096,
+      // Of a vocabulary, only its length.
       vocabSize: 3,
       // 8 KV heads of 128 wide keys and values, at two bytes each.
       attention: { groups: [{ layers: 4, bytesPerTokenPerLayer: 8 * 256 * 2 }] },
     })
-    expect(geometry({ "ornith.vocab_size": 151_936 }).vocabSize).toBe(151_936)
+    expect((await geometry({ "ornith.vocab_size": 151_936 })).vocabSize).toBe(151_936)
   })
 
-  it("splits sliding-window layers out by a period or a per-layer pattern", () => {
+  it("splits sliding-window layers out by a period or a per-layer pattern", async () => {
     const swa = {
       "ornith.block_count": 8,
       "ornith.attention.sliding_window": 1024,
@@ -134,39 +128,34 @@ describe("model geometry", () => {
       "ornith.attention.value_length_swa": 128,
     }
     // Every fourth layer attends to the whole context.
-    expect(geometry({ ...swa, "ornith.attention.sliding_window_pattern": 4 }).attention).toEqual({
+    const split = {
       groups: [
         { layers: 6, bytesPerTokenPerLayer: 8 * 256 * 2, window: 1024 },
         { layers: 2, bytesPerTokenPerLayer: 8 * 512 * 2 },
       ],
-    })
-    const pattern = [true, true, false, true, true, true, true, false]
-    expect(
-      geometry({ ...swa, "ornith.attention.sliding_window_pattern": pattern }).attention,
-    ).toEqual({
-      groups: [
-        { layers: 6, bytesPerTokenPerLayer: 8 * 256 * 2, window: 1024 },
-        { layers: 2, bytesPerTokenPerLayer: 8 * 512 * 2 },
-      ],
-    })
+    }
+    const pattern = (value: Value) =>
+      geometry({ ...swa, "ornith.attention.sliding_window_pattern": value })
+    expect((await pattern(4)).attention).toEqual(split)
+    const layers = [true, true, false, true, true, true, true, false]
+    expect((await pattern(layers)).attention).toEqual(split)
     // A window without a pattern names no layers, so every layer counts as full.
-    expect(geometry({ ...swa }).attention).toEqual({
+    expect((await geometry({ ...swa })).attention).toEqual({
       groups: [{ layers: 8, bytesPerTokenPerLayer: 8 * 512 * 2 }],
     })
   })
 
-  it("counts only the attention layers of a hybrid model", () => {
+  it("counts only the attention layers of a hybrid model", async () => {
     expect(
-      geometry({ "ornith.block_count": 8, "ornith.full_attention_interval": 4 }),
+      await geometry({ "ornith.block_count": 8, "ornith.full_attention_interval": 4 }),
     ).toMatchObject({ attention: { groups: [{ layers: 2 }] } })
-    expect(geometry({ "ornith.attention.head_count_kv": [8, 0, 0, 8] }).attention.groups).toEqual([
-      { layers: 2, bytesPerTokenPerLayer: 8 * 256 * 2 },
-    ])
+    const perLayer = await geometry({ "ornith.attention.head_count_kv": [8, 0, 0, 8] })
+    expect(perLayer.attention.groups).toEqual([{ layers: 2, bytesPerTokenPerLayer: 8 * 256 * 2 }])
   })
 
-  it("sizes a latent-attention cache by its compressed rank", () => {
+  it("sizes a latent-attention cache by its compressed rank", async () => {
     const mla = { "ornith.attention.kv_lora_rank": 512, "ornith.rope.dimension_count": 64 }
-    expect(geometry(mla).attention).toEqual({
+    expect((await geometry(mla)).attention).toEqual({
       groups: [{ layers: 4, bytesPerTokenPerLayer: (512 + 64) * 2 }],
     })
   })
@@ -345,6 +334,18 @@ describe("Hugging Face repositories", () => {
       ],
     ])
     expect(requests.every((request) => request.authorization === "Bearer hf_secret")).toBe(true)
+  })
+
+  it("tells the commit a repository is at now", async () => {
+    const urls: string[] = []
+    const fake = (async (input: string | URL | Request) => {
+      urls.push(String(input))
+      return Response.json({ id: "unsloth/Ornith-9B-GGUF", sha: "dec0de" })
+    }) as typeof fetch
+    await expect(hubCommit("unsloth/Ornith-9B-GGUF", { fetch: fake, env: {} })).resolves.toBe(
+      "dec0de",
+    )
+    expect(urls).toEqual(["https://huggingface.co/api/models/unsloth/Ornith-9B-GGUF"])
   })
 
   it("explains a missing or gated repository, a failure, and a server that ignores ranges", async () => {

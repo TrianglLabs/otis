@@ -186,6 +186,7 @@ export const en = {
   "settings.hubNeeds": "needs {{memory}}, more than this computer has",
   "settings.hubGet": "Download",
   "settings.hubDownloaded": "Downloaded",
+  "settings.hubUpdate": "Update",
   "settings.hubCancel": "Cancel downloading {{name}}",
   "settings.hubNoTools": "This model's chat template takes no tools, so it cannot use Otis' tools.",
   "settings.hubNote":
@@ -197,6 +198,7 @@ export const en = {
   "settings.hubTrending": "Trending",
   "settings.hubLarge": "Too large for this computer",
   "settings.hubRemove": "Remove {{name}}",
+  "settings.hubUpdateName": "Update {{name}}",
   "settings.llamaCurrent": "Up to date",
   "settings.llamaAvailable": "Update available",
   "settings.llamaTested": "Tested with this version of Otis",

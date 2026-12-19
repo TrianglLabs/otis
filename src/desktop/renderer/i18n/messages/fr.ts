@@ -193,6 +193,7 @@ export const fr: Messages = {
   "settings.hubNeeds": "demande {{memory}}, plus que n'en a cet ordinateur",
   "settings.hubGet": "Télécharger",
   "settings.hubDownloaded": "Téléchargé",
+  "settings.hubUpdate": "Mettre à jour",
   "settings.hubCancel": "Annuler le téléchargement de {{name}}",
   "settings.hubNoTools":
     "Le modèle de chat de ce modèle n'accepte pas d'outils : il ne peut pas utiliser ceux d'Otis.",
@@ -205,6 +206,7 @@ export const fr: Messages = {
   "settings.hubTrending": "Tendances",
   "settings.hubLarge": "Trop grand pour cet ordinateur",
   "settings.hubRemove": "Retirer {{name}}",
+  "settings.hubUpdateName": "Mettre à jour {{name}}",
   "settings.llamaCurrent": "À jour",
   "settings.llamaAvailable": "Mise à jour disponible",
   "settings.llamaTested": "Testée avec cette version d'Otis",

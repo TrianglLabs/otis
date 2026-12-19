@@ -397,10 +397,18 @@ export function desktopCall(runtime: DesktopRuntime) {
       return runtime.getHuggingFaceModel(repo)
     },
     addLocalModel: (id: unknown) => {
-      if (typeof id !== "string" || !id.startsWith(ADDED_MODEL_PREFIX))
-        throw new Error("Invalid model id.")
+      const repo =
+        typeof id === "string" && id.startsWith(ADDED_MODEL_PREFIX)
+          ? id.slice(ADDED_MODEL_PREFIX.length, id.lastIndexOf(":"))
+          : ""
+      if (typeof id !== "string" || hubRepo(repo) !== repo) throw new Error("Invalid model id.")
       return runtime.addLocalModel(id)
     },
+    cancelModelDownload: (id: unknown) => {
+      if (typeof id !== "string") throw new Error("Invalid model id.")
+      return runtime.cancelModelDownload(id)
+    },
+    checkLocalModelUpdates: () => runtime.checkLocalModelUpdates(),
     getLlamaCpp: () => runtime.getLlamaCpp(),
     setLlamaCppBuild: (build: unknown) => {
       if (build !== "latest" && build !== "tested") throw new Error("Invalid llama.cpp build.")

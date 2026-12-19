@@ -3,11 +3,7 @@ import { fireworksReasoningEffort, HostedClient, listHostedModels } from "../inf
 import { compactionContextLength, requireLocalContextLength } from "../inference/context-policy.js"
 import { describeError } from "../inference/errors.js"
 import { detectHardware, type HardwareProbe } from "../inference/hardware.js"
-import {
-  type LlamaCppRelease,
-  latestLlamaCppRelease,
-  llamaRuntimeReleaseTag,
-} from "../inference/llama-binary.js"
+import { latestLlamaCppRelease, llamaRuntimeReleaseTag } from "../inference/llama-binary.js"
 import {
   LlamaCppRuntime,
   type LocalLoadProgress,
@@ -51,7 +47,7 @@ import {
   type ServerSettings,
   type StreamChatOptions,
 } from "../inference/types.js"
-import { hostedApiKeys, type LocalSettings } from "../local/settings.js"
+import { hostedApiKeys, type LocalSettings, saveLlamaCpp } from "../local/settings.js"
 
 type ActiveLocalModel = {
   spec: LocalModelSpec
@@ -304,8 +300,6 @@ export class ModelHost {
   added: readonly LocalModelSpec[] = []
   /** Move to the newest llama.cpp build when a local model first loads in this run. */
   llamaAutoUpdate = false
-  /** The application persists a build the host moved to on its own. */
-  onLlamaRelease: ((release: LlamaCppRelease) => Promise<void>) | undefined
   activeLocal: ActiveLocalModel | undefined
   localThinking: LocalThinkingPreferences = {}
   load: ModelLoad | undefined
@@ -431,7 +425,7 @@ export class ModelHost {
     if (!id) return undefined
     const provider = settings.modelProvider ?? (isLocalModelId(id) ? "local" : "fireworks")
     if (provider === "local") {
-      const spec = findLocalModel(id, settings.addedModels ?? [])
+      const spec = findLocalModel(id, this.added)
       if (!spec) return undefined
       const model = catalogModelFromSpec(spec, settings.modelContextLength)
       return { model, supportsImageInput: spec.supportsImageInput, client: undefined }
@@ -654,15 +648,17 @@ export class ModelHost {
       options.signal.throwIfAborted()
       // Once a run, a user who keeps llama.cpp current moves to the newest build, which then
       // downloads as this load's first step. Offline, the build in use serves.
+      // A load cancelled meanwhile leaves the check to the next.
       if (this.llamaAutoUpdate && !this.#llamaChecked) {
-        this.#llamaChecked = true
         const latest = await latestLlamaCppRelease(hardware, { signal: options.signal }).catch(
           () => undefined,
         )
+        options.signal.throwIfAborted()
+        this.#llamaChecked = true
         const current = llamaRuntimeReleaseTag(hardware, this.llama.release)
         if (latest && Number(latest.tag.slice(1)) > Number(current.slice(1))) {
           this.llama.release = latest
-          await this.onLlamaRelease?.(latest)
+          await saveLlamaCpp({ release: latest, autoUpdate: true })
         }
       }
       const fit = fitLocalModel(spec, hardware)
@@ -813,13 +809,6 @@ export class ModelHost {
       supportsImageInput: options.supportsImageInput,
       client: this.hostedClient(provider, apiKey, modelId),
     }
-  }
-
-  /** Serves the active local model again, in the selection queue, on the build now chosen. */
-  async restartLocal() {
-    await this.enqueueSelection(async (signal) => {
-      if (this.activeLocal) await this.restorePrevious(this.activeLocal, undefined, signal)
-    })
   }
 
   /** Stops the managed server; local sessions keep their model but lose the client. */

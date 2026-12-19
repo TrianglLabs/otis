@@ -299,9 +299,8 @@
   padding-right: var(--scrollbar);
 }
 
-/* The open sessions not on screen, over the composer at its width, as far from what is above as
-   from the composer box below. */
-/* Inset as the composer below it is, so the first chip lines up with its edge at every width. */
+/* The open sessions not on screen, over the composer and inset as it is, so the first chip lines
+   up with its edge at every width; as far from what is above as from the composer box below. */
 .sessionStrip {
   display: flex;
   gap: 6px;

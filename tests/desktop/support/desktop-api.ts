@@ -196,6 +196,8 @@ export function fakeApi(
       quants: [],
     })),
     addLocalModel: vi.fn(async () => ({ ok: true as const })),
+    cancelModelDownload: vi.fn(async () => {}),
+    checkLocalModelUpdates: vi.fn(async (): Promise<string[]> => []),
     getLlamaCpp: vi.fn(async () => ({ build: "b13489", tested: "b13489", autoUpdate: false })),
     setLlamaCppBuild: vi.fn(async () => ({ ok: true as const })),
     setLlamaCppAutoUpdate: vi.fn(async () => {}),

@@ -187,6 +187,7 @@ export const ko: Messages = {
   "settings.hubNeeds": "{{memory}} 필요, 이 컴퓨터의 용량보다 많음",
   "settings.hubGet": "다운로드",
   "settings.hubDownloaded": "다운로드됨",
+  "settings.hubUpdate": "업데이트",
   "settings.hubCancel": "{{name}} 다운로드 취소",
   "settings.hubNoTools":
     "이 모델의 채팅 템플릿은 도구를 받지 않으므로 Otis의 도구를 쓸 수 없습니다.",
@@ -199,6 +200,7 @@ export const ko: Messages = {
   "settings.hubTrending": "인기",
   "settings.hubLarge": "이 컴퓨터에는 너무 큼",
   "settings.hubRemove": "{{name}} 제거",
+  "settings.hubUpdateName": "{{name}} 업데이트",
   "settings.llamaCurrent": "최신 상태",
   "settings.llamaAvailable": "업데이트 가능",
   "settings.llamaTested": "이 버전의 Otis에서 테스트됨",

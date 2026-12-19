@@ -1367,6 +1367,15 @@ export class DesktopRuntime {
     })
   }
 
+  async cancelModelDownload(id: string) {
+    await this.app.cancelModelDownload(id)
+    this.#lastPickerItems = undefined
+  }
+
+  checkLocalModelUpdates() {
+    return this.app.localModelUpdates()
+  }
+
   getLlamaCpp() {
     return this.app.llamaCppStatus()
   }
