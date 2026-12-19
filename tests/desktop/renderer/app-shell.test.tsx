@@ -1446,7 +1446,7 @@ describe("AppShell settings navigation", () => {
       emit({
         type: "status",
         revision: 2,
-        status: { ...SNAPSHOT, stats, freshAchievements: [...fresh, "coworker"] },
+        status: { ...SNAPSHOT, stats, freshAchievements: [...fresh, "subagent"] },
       }),
     )
     expect(document.querySelector(".unlockCard-title")?.textContent).toBe("Delegator")
@@ -1524,7 +1524,7 @@ describe("AppShell settings navigation", () => {
       emit({
         type: "status",
         revision: 2,
-        status: { ...SNAPSHOT, stats, freshAchievements: ["first-session", "coworker"] },
+        status: { ...SNAPSHOT, stats, freshAchievements: ["first-session", "subagent"] },
       }),
     )
     expect(document.querySelector(".unlockCard")).toBeNull()
@@ -1533,7 +1533,7 @@ describe("AppShell settings navigation", () => {
       emit({
         type: "status",
         revision: 3,
-        status: { ...SNAPSHOT, stats, freshAchievements: ["first-session", "coworker", "skill"] },
+        status: { ...SNAPSHOT, stats, freshAchievements: ["first-session", "subagent", "skill"] },
       }),
     )
     expect(document.querySelectorAll(".unlockCard")).toHaveLength(1)
@@ -1547,7 +1547,7 @@ describe("AppShell settings navigation", () => {
         status: {
           ...SNAPSHOT,
           stats,
-          freshAchievements: ["first-session", "coworker", "skill", "document", "deep-work"],
+          freshAchievements: ["first-session", "subagent", "skill", "document", "deep-work"],
         },
       }),
     )
@@ -2560,7 +2560,7 @@ describe("AppShell settings navigation", () => {
     expect(document.querySelector(".reasoning-preview")).toBeNull()
   })
 
-  it("auto-expands the coworkers rail when runs newly appear, but not on a settings remount", async () => {
+  it("auto-expands the subagents rail when runs newly appear, but not on a settings remount", async () => {
     let listener: ((event: DesktopEvent) => void) | undefined
     const hiddenNoRuns: DesktopSnapshot = { ...SNAPSHOT, agentsPanelVisible: false, subagents: [] }
     const { entries: _entries, revision: _revision, ...hiddenStatus } = hiddenNoRuns
@@ -2670,7 +2670,7 @@ describe("AppShell settings navigation", () => {
     }
   })
 
-  it("measures full tab labels when the first coworker arrives in an existing session", async () => {
+  it("measures full tab labels when the first subagent arrives in an existing session", async () => {
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (
       this: HTMLElement,
     ) {
@@ -2698,7 +2698,7 @@ describe("AppShell settings navigation", () => {
         status: {
           ...SNAPSHOT,
           subagents: [
-            { toolCallId: "first", title: "First coworker", status: "running", tools: 0 },
+            { toolCallId: "first", title: "First subagent", status: "running", tools: 0 },
           ],
         },
       }),
@@ -2715,7 +2715,7 @@ describe("AppShell settings navigation", () => {
     const api = fakeApi({
       getSnapshot: async () => ({
         ...SNAPSHOT,
-        subagents: [{ toolCallId: "one", title: "Coworker", status: "complete", tools: 1 }],
+        subagents: [{ toolCallId: "one", title: "Subagent", status: "complete", tools: 1 }],
         artifacts: [{ runtime: 1, artifact: DOC, activated: 1 }],
       }),
     })
@@ -2738,8 +2738,8 @@ describe("AppShell settings navigation", () => {
     viewport = 1600
     fireEvent(window, new Event("resize"))
     expect(resize.getAttribute("aria-valuenow")).toBe("544")
-    // The width is the Canvas tab's own: Coworkers keeps its default beside a widened document.
-    fireEvent.click(screen.getByRole("tab", { name: "Coworkers" }))
+    // The width is the Canvas tab's own: Subagents keeps its default beside a widened document.
+    fireEvent.click(screen.getByRole("tab", { name: "Subagents" }))
     expect(resize.getAttribute("aria-valuenow")).toBe("320")
     fireEvent.click(screen.getByRole("tab", { name: "Canvas" }))
     expect(resize.getAttribute("aria-valuenow")).toBe("544")
@@ -2749,11 +2749,11 @@ describe("AppShell settings navigation", () => {
     expect(api.setWorkspacePanelWidth).toHaveBeenCalledTimes(2)
   })
 
-  it("brings Coworkers forward when a coworker starts, even while Canvas is showing", async () => {
+  it("brings Subagents forward when a subagent starts, even while Canvas is showing", async () => {
     let emit!: (event: DesktopEvent) => void
     const run = (id: string) => ({
       toolCallId: id,
-      title: `Coworker ${id}`,
+      title: `Subagent ${id}`,
       status: "running" as const,
       tools: 0,
     })
@@ -2770,7 +2770,7 @@ describe("AppShell settings navigation", () => {
       }),
     })
     await renderApp(api)
-    const coworkers = screen.getByRole("tab", { name: "Coworkers" })
+    const subagents = screen.getByRole("tab", { name: "Subagents" })
     const canvas = screen.getByRole("tab", { name: "Canvas" })
     fireEvent.click(canvas)
     expect(canvas.getAttribute("aria-selected")).toBe("true")
@@ -2782,9 +2782,9 @@ describe("AppShell settings navigation", () => {
         status: { ...status, subagents: [run("one"), run("two")] },
       }),
     )
-    expect(coworkers.getAttribute("aria-selected")).toBe("true")
+    expect(subagents.getAttribute("aria-selected")).toBe("true")
     // Both tabs keep their width whichever is selected, so neither moves.
-    expect(getComputedStyle(coworkers).paddingInline).toBe(getComputedStyle(canvas).paddingInline)
+    expect(getComputedStyle(subagents).paddingInline).toBe(getComputedStyle(canvas).paddingInline)
   })
 
   it("starts from the saved panel width and exposes accessible, keyboard-driven tabs", async () => {
@@ -2792,7 +2792,7 @@ describe("AppShell settings navigation", () => {
       getSnapshot: async () => ({
         ...SNAPSHOT,
         workspacePanelWidths: { canvas: 500 },
-        subagents: [{ toolCallId: "one", title: "Coworker", status: "complete", tools: 1 }],
+        subagents: [{ toolCallId: "one", title: "Subagent", status: "complete", tools: 1 }],
         artifacts: [{ runtime: 1, artifact: DOC, activated: 1 }],
       }),
     })
@@ -2803,10 +2803,10 @@ describe("AppShell settings navigation", () => {
     ).toBe("500")
     expect(api.setWorkspacePanelWidth).not.toHaveBeenCalled()
 
-    const coworkers = screen.getByRole("tab", { name: "Coworkers" })
+    const subagents = screen.getByRole("tab", { name: "Subagents" })
     const canvas = screen.getByRole("tab", { name: "Canvas" })
-    // A document on screen opens on Canvas; the keyboard walk starts from Coworkers.
-    fireEvent.click(coworkers)
+    // A document on screen opens on Canvas; the keyboard walk starts from Subagents.
+    fireEvent.click(subagents)
     const viewOf = (tab: HTMLElement) => {
       const view = document.getElementById(tab.getAttribute("aria-controls") ?? "")
       if (!view) throw new Error("tab panel is missing")
@@ -2815,21 +2815,21 @@ describe("AppShell settings navigation", () => {
       return view
     }
     expect(viewOf(canvas).getAttribute("aria-hidden")).toBe("true")
-    expect(viewOf(coworkers).getAttribute("aria-hidden")).toBe("false")
+    expect(viewOf(subagents).getAttribute("aria-hidden")).toBe("false")
     expect(canvas.tabIndex).toBe(-1)
-    fireEvent.keyDown(coworkers, { key: "ArrowRight" })
+    fireEvent.keyDown(subagents, { key: "ArrowRight" })
     expect(canvas.getAttribute("aria-selected")).toBe("true")
     expect(document.activeElement).toBe(canvas)
     expect(viewOf(canvas).getAttribute("aria-hidden")).toBe("false")
-    expect(coworkers.tabIndex).toBe(-1)
+    expect(subagents.tabIndex).toBe(-1)
     fireEvent.keyDown(canvas, { key: "ArrowRight" })
-    expect(coworkers.getAttribute("aria-selected")).toBe("true")
-    fireEvent.keyDown(coworkers, { key: "End" })
+    expect(subagents.getAttribute("aria-selected")).toBe("true")
+    fireEvent.keyDown(subagents, { key: "End" })
     expect(canvas.getAttribute("aria-selected")).toBe("true")
     fireEvent.keyDown(canvas, { key: "Home" })
-    expect(coworkers.getAttribute("aria-selected")).toBe("true")
+    expect(subagents.getAttribute("aria-selected")).toBe("true")
 
-    fireEvent.keyDown(coworkers, { key: "Escape" })
+    fireEvent.keyDown(subagents, { key: "Escape" })
     expect(api.setAgentsPanelVisible).toHaveBeenCalledWith(false)
     expect(panel.getAttribute("aria-label")).toBe("Workspace panel")
   })
@@ -2932,9 +2932,9 @@ describe("AppShell settings navigation", () => {
         },
       }),
     )
-    // The coworker brings its tab forward; the diagram stays mounted behind it and keeps its theme.
+    // The subagent brings its tab forward; the diagram stays mounted behind it and keeps its theme.
     expect(
-      within(panel).getByRole("tab", { name: "Coworkers" }).getAttribute("aria-selected"),
+      within(panel).getByRole("tab", { name: "Subagents" }).getAttribute("aria-selected"),
     ).toBe("true")
     expect(postMessage.mock.calls.at(-1)?.[0]).toMatchObject({ colors: { text: "#654321" } })
 

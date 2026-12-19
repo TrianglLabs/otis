@@ -139,6 +139,17 @@ describe("local settings", () => {
       model: "accounts/fireworks/models/org/second",
     })
   })
+  it("keeps a medal seen as the coworker medal seen as the subagent medal", async () => {
+    const file = join(await tempDirectory(), "config.json")
+    await writeFile(
+      file,
+      JSON.stringify({ version: 1, achievementsSeen: ["coworker", "hosted-model"] }),
+    )
+    expect((await loadLocalSettings({ file, env: {} })).achievementsSeen).toEqual([
+      "subagent",
+      "hosted-model",
+    ])
+  })
   it("remembers thinking per model through model changes, reset, and unrelated saves", async () => {
     const file = join(await tempDirectory(), "config.json")
     await Promise.all([
@@ -253,9 +264,9 @@ describe("local settings", () => {
     expect(saved.subagentPanelVisible).toBe(true)
     // Each tab keeps its own width; resetting one leaves the others.
     expect(saved.workspacePanelWidths).toEqual({ canvas: 416 })
-    await saveWorkspacePanelWidth("coworkers", 300, { file })
+    await saveWorkspacePanelWidth("subagents", 300, { file })
     await saveWorkspacePanelWidth("canvas", undefined, { file })
-    expect((await loadLocalSettings({ file })).workspacePanelWidths).toEqual({ coworkers: 300 })
+    expect((await loadLocalSettings({ file })).workspacePanelWidths).toEqual({ subagents: 300 })
   })
 
   it("stores a Fireworks key without replacing the selected local model", async () => {

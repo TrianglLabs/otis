@@ -236,7 +236,7 @@ describe("runHeadlessCommand", () => {
       yield { type: "text_delta", text: "Done." }
     })
     if (delegate) {
-      // The coworker's own report, then the parent's answer once that report is delivered.
+      // The subagent's own report, then the parent's answer once that report is delivered.
       for (let answer = 0; answer < 2; answer += 1) {
         mocks.streamChat.mockImplementationOnce(async function* () {
           yield { type: "text_delta", text: "Done." }
@@ -250,7 +250,7 @@ describe("runHeadlessCommand", () => {
     expect(exitCode, output.stderr()).toBe(0)
     expect(output.stdout()).toBe("Done.\n")
     expect(output.stderr()).not.toContain("(failed)")
-    // With delegation the coworker's report lands before the parent's final request when the
+    // With delegation the subagent's report lands before the parent's final request when the
     // child finishes first (54 calls) and needs one more request otherwise (55).
     if (delegate) expect([54, 55]).toContain(mocks.streamChat.mock.calls.length)
     else expect(mocks.streamChat).toHaveBeenCalledTimes(52)

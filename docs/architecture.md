@@ -140,7 +140,7 @@ can take over, or the chosen model fails to start, the session's transcript says
 The move is not saved as the default, so a restart while offline moves again. While offline, hosted requests in
 flight end at once and new ones fail before they are sent (`ModelHost.setOffline`), rather than wait minutes on a
 connection that went with the network. A busy session moves once its turn ends; a turn that failed before it ran a
-tool, a coworker or a compaction moves mid-turn and runs again on the on-device model, which is safe because only
+tool, a subagent or a compaction moves mid-turn and runs again on the on-device model, which is safe because only
 streamed text and thinking happened: those are taken off the transcript, and what the user steered into the turn is
 delivered to the rerun. A turn that already changed something ends with the error instead, as a rerun could repeat
 its work. Once a provider answers, each moved session returns to the hosted model it
@@ -502,18 +502,18 @@ search, web search and reading, and skill loading. It never receives `write`, `e
 `agent`, so a subagent cannot mutate the workspace or delegate again. Agent runs have no fixed step cap. Only the child's final
 assistant text reaches the parent; its own text, reasoning, and context accounting stay private.
 
-Coworkers run in the background. The `agent` call returns at once ("Coworker started…") and the parent keeps
+Subagents run in the background. The `agent` call returns at once ("Subagent started…") and the parent keeps
 streaming and using tools; child events are forwarded into the parent's event stream whenever the parent awaits a
-model step, a tool, an approval, or compaction. A finished coworker's report is delivered to the parent as a user
-message (`[Coworker report: <title>]`, or `[Coworker failed: <title>]`) before its next model request, exactly once;
-the transcript projector skips those messages on replay since the coworker trace already shows them. A turn whose
-model reply has no tool calls does not end while a coworker is still working or unreported: the loop waits for a
-report, delivers it, and lets the model continue, keeping steering open meanwhile. `wait_coworkers` blocks until every
-coworker has settled and returns the undelivered reports as its tool output, for the case where the next step needs
-them. The parent's and children's approval requests share one serialized chain; aborting the parent aborts its
+model step, a tool, an approval, or compaction. A finished subagent's report is delivered to the parent as a user
+message (`[Subagent report: <title>]`, or `[Subagent failed: <title>]`) before its next model request, exactly once;
+the transcript projector skips those messages on replay since the subagent trace already shows them, along with the
+`[Coworker …]` ones sessions saved before the rename. A turn whose model reply has no tool calls does not end while a
+subagent is still working or unreported: the loop waits for a report, delivers it, and lets the model continue,
+keeping steering open meanwhile. `wait_subagents` blocks until every subagent has settled and returns the undelivered
+reports as its tool output, for the case where the next step needs them. The parent's and children's approval requests share one serialized chain; aborting the parent aborts its
 children, and a parent that finishes or fails cancels any still running.
 
-The `agent` and `wait_coworkers` tools and their system-prompt guidance are offered only for hosted models, NVIDIA
+The `agent` and `wait_subagents` tools and their system-prompt guidance are offered only for hosted models, NVIDIA
 PAIR clusters, and oMLX, which can serve several requests at once. Otis' managed `llama-server` runs a single slot, so
 local models receive the catalog without them; headless `--tools` can narrow a provider's catalog but never widen it.
 

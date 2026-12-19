@@ -126,19 +126,19 @@ const MAX_TOOL_OUTPUT_CHARS = 16_000
 const RECOUNT_SHARE = 0.5
 const REPEATED_FAILURE_NOTICE =
   "\n\nThis exact call has now failed twice with the same error. Change the arguments or take a different step; a third identical attempt ends the turn."
-const COWORKER_REPORT_PREFIX = "[Coworker report: "
-const COWORKER_FAILURE_PREFIX = "[Coworker failed: "
+const SUBAGENT_REPORT_PREFIX = "[Subagent report: "
+const SUBAGENT_FAILURE_PREFIX = "[Subagent failed: "
 
-/** A delivered coworker report is model context, not something the user typed. */
-export function isCoworkerReport(message: ChatMessage): boolean {
+/**
+ * A delivered subagent report is model context, not something the user typed. Sessions saved
+ * before subagents had their name delivered them as coworker reports.
+ */
+export function isSubagentReport(message: ChatMessage): boolean {
   if (message.role !== "user" || typeof message.content !== "string") return false
-  return (
-    message.content.startsWith(COWORKER_REPORT_PREFIX) ||
-    message.content.startsWith(COWORKER_FAILURE_PREFIX)
-  )
+  return /^\[(?:Subagent|Coworker) (?:report|failed): /.test(message.content)
 }
 
-type Coworker = {
+type Subagent = {
   toolCallId: string
   title: string
   /** Child events not yet forwarded into the parent's stream. */
@@ -151,10 +151,10 @@ type Coworker = {
  * The delegated runs of one turn. Each child runs in the background from the moment its `agent`
  * call returns; its events surface through the parent's stream whenever the parent waits on
  * anything, and its report is handed to the model before the next request, or through
- * `wait_coworkers`. The turn does not end while a coworker is still working or unreported.
+ * `wait_subagents`. The turn does not end while a subagent is still working or unreported.
  */
-class Coworkers {
-  readonly #runs: Coworker[] = []
+class Subagents {
+  readonly #runs: Subagent[] = []
   readonly #controller = new AbortController()
   readonly signal: AbortSignal
   #wake = () => {}
@@ -169,25 +169,25 @@ class Coworkers {
   }
 
   start(toolCallId: string, title: string, run: AsyncGenerator<AgentEvent>) {
-    const coworker: Coworker = { toolCallId, title, events: [], state: "working" }
-    this.#runs.push(coworker)
+    const subagent: Subagent = { toolCallId, title, events: [], state: "working" }
+    this.#runs.push(subagent)
     const settle = (prefix: string, body: string) => {
-      coworker.state = { report: `${prefix}${title}]\n\n${body}` }
+      subagent.state = { report: `${prefix}${title}]\n\n${body}` }
     }
     void (async () => {
       for await (const event of run) {
-        coworker.events.push(event)
+        subagent.events.push(event)
         if (event.type === "complete")
-          settle(COWORKER_REPORT_PREFIX, lastAssistantText(event.messages))
-        if (event.type === "error") settle(COWORKER_FAILURE_PREFIX, event.message)
-        if (event.type === "interrupted") settle(COWORKER_FAILURE_PREFIX, "Interrupted.")
+          settle(SUBAGENT_REPORT_PREFIX, lastAssistantText(event.messages))
+        if (event.type === "error") settle(SUBAGENT_FAILURE_PREFIX, event.message)
+        if (event.type === "interrupted") settle(SUBAGENT_FAILURE_PREFIX, "Interrupted.")
         this.#wake()
         this.#woken = new Promise((resolve) => {
           this.#wake = resolve
         })
       }
-      // Every run ends with a terminal event; nothing else settles a coworker.
-      if (coworker.state === "working") throw new Error("Coworker ended without a report.")
+      // Every run ends with a terminal event; nothing else settles a subagent.
+      if (subagent.state === "working") throw new Error("Subagent ended without a report.")
     })()
   }
 
@@ -292,7 +292,7 @@ export async function* runAgent(
     reasoning = undefined
     return [event]
   }
-  const coworkers = new Coworkers(options.signal)
+  const subagents = new Subagents(options.signal)
   try {
     const cwd = options.cwd ?? process.cwd()
     const projectContext = options.projectContext ?? loadProjectContext(cwd)
@@ -335,7 +335,7 @@ export async function* runAgent(
       contentChars: messagesContentChars(messages),
       tokens: contextTokens(messages),
     })
-    // The approval surface handles one request at a time, so the parent and its coworkers take
+    // The approval surface handles one request at a time, so the parent and its subagents take
     // turns asking.
     const approve = options.onPermissionRequest
     let approvals: Promise<unknown> = Promise.resolve()
@@ -356,7 +356,7 @@ export async function* runAgent(
           approvals = approval.catch(() => undefined)
           return approval
         }),
-      coworkers,
+      subagents,
     }
     yield contextEvent()
 
@@ -368,8 +368,8 @@ export async function* runAgent(
         attachments.push(...steered.flatMap(userMessageAttachments))
         yield contextEvent()
       }
-      yield* coworkers.flush()
-      const reports = coworkers.takeReports()
+      yield* subagents.flush()
+      const reports = subagents.takeReports()
       if (reports.length) {
         messages.push(...reports.map((content): ChatMessage => ({ role: "user", content })))
         yield contextEvent()
@@ -391,7 +391,7 @@ export async function* runAgent(
         const summaryBudget = recoveryBudget === undefined ? undefined : Math.floor(budget / 2)
         recoveryBudget = undefined
         yield { type: "compaction", phase: "start" }
-        const result = yield* coworkers.during(
+        const result = yield* subagents.during(
           compactConversation(messages, {
             client: options.client,
             signal: options.signal,
@@ -434,7 +434,7 @@ export async function* runAgent(
           sessionId: options.sessionId,
         })
         while (true) {
-          const step = yield* coworkers.during(stream.next())
+          const step = yield* subagents.during(stream.next())
           if (step.done) break
           const event = step.value
           if (event.type === "text_delta") {
@@ -532,7 +532,7 @@ export async function* runAgent(
           ...(await closeSteering(options.steering)),
         )
         yield contextEvent()
-        yield* coworkers.finish()
+        yield* subagents.finish()
         yield { type: "interrupted", messages: messages.slice(turnStart) }
         return
       }
@@ -558,7 +558,7 @@ export async function* runAgent(
         }
         if (recoveryAttempts >= 1) {
           messages.push(...(await closeSteering(options.steering)))
-          yield* coworkers.finish()
+          yield* subagents.finish()
           yield {
             type: "error",
             message:
@@ -573,8 +573,8 @@ export async function* runAgent(
       }
 
       if (toolCalls.length === 0) {
-        // Steering stays open while coworkers work: the model continues once they report.
-        const steered = coworkers.pending
+        // Steering stays open while subagents work: the model continues once they report.
+        const steered = subagents.pending
           ? await options.steering?.drain()
           : await options.steering?.drainOrClose()
         if (steered?.length) {
@@ -584,11 +584,11 @@ export async function* runAgent(
           yield contextEvent()
           continue
         }
-        if (coworkers.pending) {
-          yield* coworkers.until(() => coworkers.reportReady)
+        if (subagents.pending) {
+          yield* subagents.until(() => subagents.reportReady)
           continue
         }
-        // Every coworker has reported, and its trace was forwarded while that request streamed.
+        // Every subagent has reported, and its trace was forwarded while that request streamed.
         if (!response.some((part) => part.type === "text" && part.text.trim().length > 0)) {
           yield {
             type: "error",
@@ -602,7 +602,7 @@ export async function* runAgent(
       }
 
       // Calls run one at a time so workspace mutations stay ordered; an `agent` call only starts
-      // its coworker, so several in one response still explore at once.
+      // its subagent, so several in one response still explore at once.
       let index = 0
       let aborted = false
       let failedAll = true
@@ -628,7 +628,7 @@ export async function* runAgent(
       } else if (repeatedFailure.count === 3) {
         messages.push(...(await closeSteering(options.steering)))
         yield contextEvent()
-        yield* coworkers.finish()
+        yield* subagents.finish()
         yield {
           type: "error",
           message:
@@ -643,7 +643,7 @@ export async function* runAgent(
           ...(await closeSteering(options.steering)),
         )
         yield contextEvent()
-        yield* coworkers.finish()
+        yield* subagents.finish()
         yield { type: "interrupted", messages: messages.slice(turnStart) }
         return
       }
@@ -659,14 +659,14 @@ export async function* runAgent(
       ...(await closeSteering(options.steering)),
     )
     if (contextEvent) yield contextEvent()
-    yield* coworkers.finish()
+    yield* subagents.finish()
     if (options.signal?.aborted) {
       yield { type: "interrupted", messages: messages.slice(turnStart) }
       return
     }
     yield { type: "error", message: describeError(error), messages: messages.slice(turnStart) }
   } finally {
-    coworkers.cancel()
+    subagents.cancel()
   }
 }
 
@@ -704,9 +704,9 @@ type ToolCallOutcome = { message: ChatMessage; interrupted: boolean; failed: boo
 
 async function* executeSingleToolCall(
   rawCall: ChatToolCall,
-  context: RunAgentOptions & { tools: ToolDefinition[]; coworkers: Coworkers },
+  context: RunAgentOptions & { tools: ToolDefinition[]; subagents: Subagents },
 ): AsyncGenerator<AgentEvent, ToolCallOutcome> {
-  const { coworkers } = context
+  const { subagents } = context
   // Every result but the tool's own output is a failure, which the repeat breaker counts.
   const toolMessage = (content: string, failed = true): ToolCallOutcome => ({
     message: { role: "tool", toolCallId: rawCall.id, content },
@@ -763,7 +763,7 @@ async function* executeSingleToolCall(
         outcome = "denied"
         return toolMessage("Permission approval required, but no approval handler is available.")
       }
-      const approved = yield* coworkers.during(
+      const approved = yield* subagents.during(
         context.onPermissionRequest({ call, decision: permission }),
       )
       if (context.signal?.aborted) return interrupted()
@@ -773,19 +773,19 @@ async function* executeSingleToolCall(
       }
     }
 
-    if (call.name === "wait_coworkers") {
-      yield* coworkers.until(() => coworkers.allSettled)
-      const reports = coworkers.takeReports()
+    if (call.name === "wait_subagents") {
+      yield* subagents.until(() => subagents.allSettled)
+      const reports = subagents.takeReports()
       result = reports.length
-        ? { title: `${reports.length} coworker report(s)`, output: reports.join("\n\n") }
-        : { title: "No coworkers are working.", output: "" }
+        ? { title: `${reports.length} subagent report(s)`, output: reports.join("\n\n") }
+        : { title: "No subagents are working.", output: "" }
     } else if (call.name === "agent") {
       // The child shares the parent's client, workspace, permission policy, approval handler, and
       // usage sink, and stops with the parent's turn, but starts with a fresh history, receives
       // no steering, and works from the read-only subset of the parent's tools. It runs in the
       // background: every child event surfaces wrapped in a `subagent` envelope so the caller can
       // render the full trace, and only its final report reaches the parent's conversation, as a
-      // message before the parent's next request or through `wait_coworkers`.
+      // message before the parent's next request or through `wait_subagents`.
       const title = call.input.description
       const brief = [
         "You are an Otis subagent. The main agent delegated the task below and cannot see your work, only your final reply.",
@@ -796,12 +796,12 @@ async function* executeSingleToolCall(
         "Task:",
         call.input.prompt,
       ].join("\n")
-      coworkers.start(
+      subagents.start(
         rawCall.id,
         title,
         runAgent(brief, [], {
           ...context,
-          signal: coworkers.signal,
+          signal: subagents.signal,
           tools: context.tools.filter((tool) => SUBAGENT_TOOLS.has(tool.name)),
           steering: undefined,
           onCompaction: undefined,
@@ -811,12 +811,12 @@ async function* executeSingleToolCall(
       result = {
         title,
         output:
-          "Coworker started in the background. Its report arrives as a message when it " +
+          "Subagent started in the background. Its report arrives as a message when it " +
           "finishes; keep working on anything that does not depend on it, or call " +
-          "wait_coworkers when you need it.",
+          "wait_subagents when you need it.",
       }
     } else {
-      result = yield* coworkers.during(
+      result = yield* subagents.during(
         executeToolCall(call, { ...context, authorizedArtifactPath: permission?.artifactPath }),
       )
     }

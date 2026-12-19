@@ -698,7 +698,9 @@ function parseToolActivities(
   const remainingCalls = toolCallCounts(messages)
   return value.map((activity): SessionToolActivity => {
     if (!isRecord(activity)) throw invalidEvent(line, "toolActivities entries must be objects")
-    const { toolCallId, activityKind, action, subject, label, diff, artifact, outcome } = activity
+    const { toolCallId, activityKind, subject, label, diff, artifact, outcome } = activity
+    // Sessions before subagents had their name saved them as coworkers.
+    const action = activity.action === "wait_coworkers" ? "wait_subagents" : activity.action
     if (typeof toolCallId !== "string" || !toolCallId) {
       throw invalidEvent(line, "tool activity toolCallId must be a non-empty string")
     }

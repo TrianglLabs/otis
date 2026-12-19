@@ -22,7 +22,7 @@ describe("parseStructuredToolCall", () => {
       "publish_artifact",
       "bash",
       "agent",
-      "wait_coworkers",
+      "wait_subagents",
     ])
   })
 

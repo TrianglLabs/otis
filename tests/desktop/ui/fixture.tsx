@@ -154,21 +154,21 @@ function assertTraceVisible() {
   const viewport = scroller.getBoundingClientRect()
   assert(
     scroller.clientHeight > 0,
-    `Coworker transcript has no visible height: popup=${popup.height}, viewport=${viewport.height}`,
+    `Subagent transcript has no visible height: popup=${popup.height}, viewport=${viewport.height}`,
   )
-  assert(viewport.bottom <= popup.bottom, "Coworker transcript extends below its popup")
+  assert(viewport.bottom <= popup.bottom, "Subagent transcript extends below its popup")
   const contentTop =
     element(".agentTrace .transcript").getBoundingClientRect().top + scroller.scrollTop
   assert(
     Math.abs(contentTop - viewport.top) < 1,
-    "Coworker content adds an extra gap below the title bar",
+    "Subagent content adds an extra gap below the title bar",
   )
   assert(
     Array.from(scroller.querySelectorAll(".transcriptEntry")).some((entry) => {
       const bounds = entry.getBoundingClientRect()
       return bounds.height > 0 && bounds.bottom > viewport.top && bounds.top < viewport.bottom
     }),
-    "Coworker transcript entries exist but none are visible in the popup",
+    "Subagent transcript entries exist but none are visible in the popup",
   )
 }
 const row = (id: number, text: string): TranscriptEntry => ({
@@ -286,7 +286,7 @@ async function runDesktopUiChecks() {
   assert(bottomGap() <= 33, `Initial bottom gap: ${bottomGap()}`)
 
   // Expanded cards survive virtualization and the Settings round trip. Deliberately injection-free:
-  // the scripted coworker turn below must be the first thing to advance the store's revision, or
+  // the scripted subagent turn below must be the first thing to advance the store's revision, or
   // the demo's own events would arrive stale and be dropped.
   element<HTMLButtonElement>('[data-entry-id="101501"] .reasoning-header').click()
   await pause()
@@ -500,7 +500,7 @@ async function runDesktopUiChecks() {
     "Settings collapsed reasoning",
   )
 
-  // A coworker run driven by the demo's own script — the real fetch path, not an injected trace. It
+  // A subagent run driven by the demo's own script — the real fetch path, not an injected trace. It
   // runs before any fixture-injected events, so the demo's revisions stay fresh for the store;
   // afterwards the fixture's counter continues from the demo's last revision. The rail row must
   // open a trace with entries, both while the run is live and after it settles.
@@ -518,7 +518,7 @@ async function runDesktopUiChecks() {
   assert(promptResult.accepted === true, "Demo prompt was not accepted")
   await untilSlow(
     () => !!document.querySelector(".agentsRow"),
-    `Coworkers rail did not list the scripted run; demo events: ${demoEventLog.slice(-12).join(" | ")}`,
+    `Subagents rail did not list the scripted run; demo events: ${demoEventLog.slice(-12).join(" | ")}`,
   )
   await untilSlow(
     () =>
@@ -632,13 +632,13 @@ async function runDesktopUiChecks() {
   element<HTMLButtonElement>(".agentsRow").click()
   await until(
     () => document.querySelectorAll(".agentTrace .transcriptEntry").length > 0,
-    "Completed coworker trace did not reopen",
+    "Completed subagent trace did not reopen",
   )
   assertTraceVisible()
   element<HTMLButtonElement>('[aria-label="Close trace"]').click()
   await until(
     () => !document.querySelector(".agentTrace"),
-    "Completed coworker trace did not close",
+    "Completed subagent trace did not close",
   )
   // The workspace shell: the header button opens it as a rail tab where Ghostty mounts and the
   // demo prompt is replayed, typing reaches it, and closing the tab takes it away again.
@@ -684,13 +684,13 @@ async function runDesktopUiChecks() {
 
   revision = demoRevision
 
-  // Measure the coworker header on first appearance with real translated labels: the collapse
+  // Measure the subagent header on first appearance with real translated labels: the collapse
   // button must retain its full hit target, and long tab names must not push it beyond the clipped
   // rail.
   const completedRuns = store.getState()?.subagents ?? []
   for (const locale of LOCALES) {
-    // The demo turn's edit keeps the Changes tab once coworkers and documents are gone; the first
-    // coworker brings Coworkers back ahead of it.
+    // The demo turn's edit keeps the Changes tab once subagents and documents are gone; the first
+    // subagent brings Subagents back ahead of it.
     const railTabs = () => document.querySelectorAll('.workspaceRail-tabs [role="tab"]').length
     status({ subagents: [], artifacts: [] })
     await until(
@@ -703,7 +703,7 @@ async function runDesktopUiChecks() {
       `Language did not switch to ${locale}`,
     )
     status({ subagents: completedRuns })
-    await until(() => railTabs() === 2, `${locale}: first coworker did not open its tab`)
+    await until(() => railTabs() === 2, `${locale}: first subagent did not open its tab`)
     await until(() => {
       const rail = element(".workspaceRail").getBoundingClientRect()
       const collapse = element<HTMLButtonElement>(
@@ -746,11 +746,11 @@ async function runDesktopUiChecks() {
   }
   renderLanguage("en")
   await until(() => document.documentElement.lang === "en", "Language did not return to English")
-  const coworkerTab = element<HTMLButtonElement>('.workspaceRail-tabs button[role="tab"]')
-  coworkerTab.click()
+  const subagentTab = element<HTMLButtonElement>('.workspaceRail-tabs button[role="tab"]')
+  subagentTab.click()
   await until(
-    () => coworkerTab.getAttribute("aria-selected") === "true",
-    "Coworker tab did not activate",
+    () => subagentTab.getAttribute("aria-selected") === "true",
+    "Subagent tab did not activate",
   )
   await pause(260)
 
@@ -862,7 +862,7 @@ async function runDesktopUiChecks() {
   )
   assert(
     element<HTMLButtonElement>('[role="tab"][aria-selected="true"]').textContent?.trim() ===
-      "Coworkers",
+      "Subagents",
     "Mermaid output opened Canvas without a user request",
   )
   element<HTMLButtonElement>('[aria-label^="Open in Canvas:"]').click()
@@ -915,7 +915,7 @@ async function runDesktopUiChecks() {
   )
   assert(
     getComputedStyle(element(".workspaceRail-view-canvas")).transitionDuration !== "0s",
-    "Coworkers and Canvas lost their content transition",
+    "Subagents and Canvas lost their content transition",
   )
   status({ update: { status: "ready", version: "0.2.0" } })
   await until(

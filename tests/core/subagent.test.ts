@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { type AgentEvent, isCoworkerReport, runAgent, SteeringInbox } from "../../src/core/agent.js"
+import { type AgentEvent, isSubagentReport, runAgent, SteeringInbox } from "../../src/core/agent.js"
 import type { HostedClient } from "../../src/inference/client.js"
 import {
   type ChatMessage,
@@ -36,7 +36,7 @@ afterEach(async () => {
   await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })))
 })
 
-const STARTED = "Coworker started in the background."
+const STARTED = "Subagent started in the background."
 const EMPTY_RESPONSE = "The model returned an empty response."
 
 const text = (text: string) => ({ type: "text_delta" as const, text })
@@ -46,7 +46,7 @@ const readCall = (id: string, path = "note.txt") => ({
 })
 const waitCall = (id = "call_wait") => ({
   type: "tool_call" as const,
-  toolCall: { id, name: "wait_coworkers", arguments: "{}" },
+  toolCall: { id, name: "wait_subagents", arguments: "{}" },
 })
 const delegateCall = (
   id: string,
@@ -58,11 +58,11 @@ const delegateCall = (
 })
 const report = (title: string, body: string): ChatMessage => ({
   role: "user",
-  content: `[Coworker report: ${title}]\n\n${body}`,
+  content: `[Subagent report: ${title}]\n\n${body}`,
 })
 const failure = (title: string, body: string): ChatMessage => ({
   role: "user",
-  content: `[Coworker failed: ${title}]\n\n${body}`,
+  content: `[Subagent failed: ${title}]\n\n${body}`,
 })
 const startedMessage = (id: string, title = "Map the notes") =>
   expect.objectContaining({
@@ -82,11 +82,11 @@ const delegatingParent = (
       yield* calls
       return
     }
-    yield text(messages.filter(isCoworkerReport).length >= expectedReports ? "Done." : "Waiting.")
+    yield text(messages.filter(isSubagentReport).length >= expectedReports ? "Done." : "Waiting.")
   }
 
 describe("agent tool", () => {
-  it("answers the agent call at once and starts the parent's next request before the coworker finishes", async () => {
+  it("answers the agent call at once and starts the parent's next request before the subagent finishes", async () => {
     const cwd = await trackedTempDir()
     await writeFile(join(cwd, "note.txt"), "note", "utf8")
     const gate = deferred()
@@ -100,7 +100,7 @@ describe("agent tool", () => {
         timeline.push(`parent:${step}`)
         if (step === 1) {
           gate.resolve()
-          yield text("Nothing more until the coworker reports.")
+          yield text("Nothing more until the subagent reports.")
           return
         }
         yield text("Done.")
@@ -134,16 +134,16 @@ describe("agent tool", () => {
       },
       startedMessage("call_agent"),
     ])
-    expect(parent[1].messages[2].content).toContain("call wait_coworkers")
+    expect(parent[1].messages[2].content).toContain("call wait_subagents")
     expect(parent[2].messages).toEqual([
       ...parent[1].messages,
       {
         role: "assistant",
-        content: [{ type: "text", text: "Nothing more until the coworker reports." }],
+        content: [{ type: "text", text: "Nothing more until the subagent reports." }],
       },
       report("Map the notes", "Child report."),
     ])
-    expect(isCoworkerReport(parent[2].messages.at(-1) as ChatMessage)).toBe(true)
+    expect(isSubagentReport(parent[2].messages.at(-1) as ChatMessage)).toBe(true)
     expect(events.at(-1)).toEqual({
       type: "complete",
       messages: [
@@ -168,7 +168,7 @@ describe("agent tool", () => {
           yield delegateCall("call_agent")
           return
         }
-        if (messages.some(isCoworkerReport)) {
+        if (messages.some(isSubagentReport)) {
           yield text("Done.")
           return
         }
@@ -184,9 +184,9 @@ describe("agent tool", () => {
 
     expect(complete?.type).toBe("complete")
     const messages = complete?.type === "complete" ? complete.messages : []
-    expect(messages.filter(isCoworkerReport)).toEqual([report("Map the notes", "Child report.")])
+    expect(messages.filter(isSubagentReport)).toEqual([report("Map the notes", "Child report.")])
     for (const request of parentRequests())
-      expect(request.messages.filter(isCoworkerReport).length).toBeLessThanOrEqual(1)
+      expect(request.messages.filter(isSubagentReport).length).toBeLessThanOrEqual(1)
     // Every parent read ran to completion: no tool call is left without its result.
     const toolCallIds = messages.flatMap((message) =>
       message.role === "assistant"
@@ -209,7 +209,7 @@ describe("agent tool", () => {
           yield delegateCall("call_agent")
           return
         }
-        yield text(step === 1 ? "Nothing more until the coworker reports." : "Done.")
+        yield text(step === 1 ? "Nothing more until the subagent reports." : "Done.")
       },
       child: async function* () {
         await gate.promise
@@ -241,19 +241,19 @@ describe("agent tool", () => {
     expect(parent[2].messages.slice(-3)).toEqual([
       {
         role: "assistant",
-        content: [{ type: "text", text: "Nothing more until the coworker reports." }],
+        content: [{ type: "text", text: "Nothing more until the subagent reports." }],
       },
       { role: "user", content: "Also check the tests." },
       report("Map the notes", "Child report."),
     ])
     expect(childRequests().every((request) => request.messages.length === 1)).toBe(true)
     expect(events.at(-1)).toMatchObject({ type: "complete" })
-    // The inbox closes only once no coworker is pending.
+    // The inbox closes only once no subagent is pending.
     expect(drainOrClose).toHaveBeenCalledTimes(1)
     expect(steering.accept({ role: "user", content: "late" })).toEqual({ accepted: false })
   })
 
-  it("resumes the model after each report as coworkers finish one at a time", async () => {
+  it("resumes the model after each report as subagents finish one at a time", async () => {
     const gates = { "Read a": deferred(), "Read b": deferred() }
     script({
       parent: async function* ({ step }) {
@@ -278,11 +278,11 @@ describe("agent tool", () => {
     const parent = parentRequests()
 
     expect(parent).toHaveLength(4)
-    expect(parent[1].messages.filter(isCoworkerReport)).toEqual([])
-    expect(parent[2].messages.filter(isCoworkerReport)).toEqual([
+    expect(parent[1].messages.filter(isSubagentReport)).toEqual([])
+    expect(parent[2].messages.filter(isSubagentReport)).toEqual([
       report("Read a", "Report Read a."),
     ])
-    expect(parent[3].messages.filter(isCoworkerReport)).toEqual([
+    expect(parent[3].messages.filter(isSubagentReport)).toEqual([
       report("Read a", "Report Read a."),
       report("Read b", "Report Read b."),
     ])
@@ -290,7 +290,7 @@ describe("agent tool", () => {
     expect(events.filter((event) => event.type === "model")).toHaveLength(4)
   })
 
-  it("wait_coworkers waits for every coworker and returns their reports as tool output", async () => {
+  it("wait_subagents waits for every subagent and returns their reports as tool output", async () => {
     const gate = deferred()
     script({
       parent: async function* ({ step }) {
@@ -323,24 +323,24 @@ describe("agent tool", () => {
       role: "tool",
       toolCallId: "call_wait",
       content: [
-        "wait_coworkers: 2 coworker report(s)",
-        "[Coworker report: A]",
+        "wait_subagents: 2 subagent report(s)",
+        "[Subagent report: A]",
         "Report A.",
-        "[Coworker failed: B]",
+        "[Subagent failed: B]",
         EMPTY_RESPONSE,
       ].join("\n\n"),
     })
-    expect(parent[2].messages.some(isCoworkerReport)).toBe(false)
+    expect(parent[2].messages.some(isSubagentReport)).toBe(false)
     const complete = events.at(-1)
     expect(complete?.type).toBe("complete")
-    expect(complete?.type === "complete" && complete.messages.some(isCoworkerReport)).toBe(false)
+    expect(complete?.type === "complete" && complete.messages.some(isSubagentReport)).toBe(false)
     const index = (predicate: (event: AgentEvent) => boolean) => events.findIndex(predicate)
     const waitStart = index(
       (event) =>
-        event.type === "tool" && event.phase === "start" && event.name === "wait_coworkers",
+        event.type === "tool" && event.phase === "start" && event.name === "wait_subagents",
     )
     const waitEnd = index(
-      (event) => event.type === "tool" && event.phase === "end" && event.name === "wait_coworkers",
+      (event) => event.type === "tool" && event.phase === "end" && event.name === "wait_subagents",
     )
     const settledA = index(
       (event) =>
@@ -355,7 +355,7 @@ describe("agent tool", () => {
     expect(events[waitStart]).toMatchObject({
       toolCallId: "call_wait",
       activityKind: "agent",
-      label: "Waiting for coworkers: coworker reports",
+      label: "Waiting for subagents: subagent reports",
     })
     expect(events[waitEnd]).toMatchObject({ toolCallId: "call_wait", outcome: "completed" })
     expect(waitStart).toBeLessThan(settledA)
@@ -363,7 +363,7 @@ describe("agent tool", () => {
     expect(Math.max(settledA, settledB)).toBeLessThan(waitEnd)
   })
 
-  it("wait_coworkers answers at once when no coworker is working", async () => {
+  it("wait_subagents answers at once when no subagent is working", async () => {
     script({
       parent: async function* ({ step }) {
         if (step === 0) {
@@ -379,11 +379,11 @@ describe("agent tool", () => {
     expect(parentRequests()[1].messages.at(-1)).toEqual({
       role: "tool",
       toolCallId: "call_wait",
-      content: "wait_coworkers: No coworkers are working.\n\n",
+      content: "wait_subagents: No subagents are working.\n\n",
     })
     expect(events.filter((event) => event.type === "tool")).toMatchObject([
-      { phase: "start", name: "wait_coworkers", activityKind: "agent" },
-      { phase: "end", name: "wait_coworkers", outcome: "completed" },
+      { phase: "start", name: "wait_subagents", activityKind: "agent" },
+      { phase: "end", name: "wait_subagents", outcome: "completed" },
     ])
     expect(events.some((event) => event.type === "subagent")).toBe(false)
     expect(events.at(-1)).toMatchObject({ type: "complete" })
@@ -639,7 +639,7 @@ describe("agent tool", () => {
       startedMessage("call_b", "Read b"),
     ])
     // Reports arrive as each child finishes, so B (which A waited on) may report first.
-    expect(sortedByContent(complete?.messages.filter(isCoworkerReport) ?? [])).toEqual([
+    expect(sortedByContent(complete?.messages.filter(isSubagentReport) ?? [])).toEqual([
       report("Read a", "Report a."),
       report("Read b", "Report b."),
     ])
@@ -659,7 +659,7 @@ describe("agent tool", () => {
     ).toEqual(["call_a", "call_b"])
   })
 
-  it("runs tool calls one at a time in the model's order while agent calls only start coworkers", async () => {
+  it("runs tool calls one at a time in the model's order while agent calls only start subagents", async () => {
     const cwd = await trackedTempDir()
     await writeFile(join(cwd, "note.txt"), "note", "utf8")
     const order: string[] = []
@@ -672,7 +672,7 @@ describe("agent tool", () => {
           yield readCall("read_2")
           return
         }
-        yield text(messages.filter(isCoworkerReport).length === 2 ? "Done." : "Waiting.")
+        yield text(messages.filter(isSubagentReport).length === 2 ? "Done." : "Waiting.")
       },
       child: async function* ({ task }) {
         order.push(task === "Task A" ? "child-a" : "child-b")
@@ -769,7 +769,7 @@ describe("agent tool", () => {
     )
     const complete = events.find((event) => event.type === "complete")
     const reports = complete?.messages
-      .filter(isCoworkerReport)
+      .filter(isSubagentReport)
       .map((message) => String(message.content).split("\n\n")[1])
 
     expect(onPermissionRequest).toHaveBeenCalledTimes(2)
@@ -789,7 +789,7 @@ describe("agent tool", () => {
           return
         }
         if (step === 1) gate.resolve()
-        yield text(messages.some(isCoworkerReport) ? "Done." : "Waiting.")
+        yield text(messages.some(isSubagentReport) ? "Done." : "Waiting.")
       },
       child: async function* ({ step }) {
         if (step === 0) {
@@ -813,10 +813,10 @@ describe("agent tool", () => {
     expect(parent).toHaveLength(4)
     expect(parent[1].messages).not.toContainEqual(steer)
     expect(parent[2].messages.at(-1)).toEqual(steer)
-    expect(parent[2].messages.some(isCoworkerReport)).toBe(false)
+    expect(parent[2].messages.some(isSubagentReport)).toBe(false)
     expect(parent[3].messages.at(-1)).toEqual(report("Map the notes", "Report."))
     const complete = events.at(-1)
-    expect(complete?.type === "complete" && complete.messages.filter(isCoworkerReport)).toEqual([
+    expect(complete?.type === "complete" && complete.messages.filter(isSubagentReport)).toEqual([
       report("Map the notes", "Report."),
     ])
   })
@@ -830,7 +830,7 @@ describe("agent tool", () => {
           return
         }
         if (step === 1) gate.resolve()
-        yield text(step === 1 ? "Waiting." : "The coworker failed, so I will look myself.")
+        yield text(step === 1 ? "Waiting." : "The subagent failed, so I will look myself.")
       },
       child: async function* () {
         await gate.promise
@@ -843,9 +843,9 @@ describe("agent tool", () => {
 
     expect(parent).toHaveLength(3)
     expect(parent[2].messages.at(-1)).toEqual(failure("Map the notes", EMPTY_RESPONSE))
-    expect(isCoworkerReport(parent[2].messages.at(-1) as ChatMessage)).toBe(true)
+    expect(isSubagentReport(parent[2].messages.at(-1) as ChatMessage)).toBe(true)
     expect(events.at(-1)).toMatchObject({ type: "complete" })
-    // Starting the coworker succeeded; only the child's own trace records the failure.
+    // Starting the subagent succeeded; only the child's own trace records the failure.
     expect(events.find((event) => event.type === "tool" && event.phase === "end")).toMatchObject({
       toolCallId: "call_agent",
       outcome: "completed",
@@ -981,7 +981,7 @@ describe("agent tool", () => {
     ).toEqual(["context", "model", "delta", "context", "interrupted"])
   })
 
-  it("cancels running coworkers when the parent fails", async () => {
+  it("cancels running subagents when the parent fails", async () => {
     let childSignal: AbortSignal | undefined
     script({
       parent: async function* ({ step }) {
@@ -1021,7 +1021,7 @@ describe("agent tool", () => {
     })
     expect(childSignal?.aborted).toBe(true)
     // The cancelled child's own ending is forwarded before the parent's terminal event, so the
-    // coworker trace closes as interrupted instead of staying open.
+    // subagent trace closes as interrupted instead of staying open.
     const childEnd = events.findIndex(
       (event) => event.type === "subagent" && event.event.type === "interrupted",
     )
@@ -1060,17 +1060,17 @@ describe("agent tool", () => {
 })
 
 describe("subagent helpers", () => {
-  it("offers agent and wait_coworkers for every hosted provider, PAIR, and oMLX but not the single-slot local runtime", () => {
+  it("offers agent and wait_subagents for every hosted provider, PAIR, and oMLX but not the single-slot local runtime", () => {
     const names = (provider: ModelProvider) => providerTools(provider).map((tool) => tool.name)
 
     for (const provider of [...HOSTED_PROVIDERS, "pair", "omlx"] as const) {
       expect(names(provider), provider).toContain("agent")
-      expect(names(provider), provider).toContain("wait_coworkers")
+      expect(names(provider), provider).toContain("wait_subagents")
     }
     expect(names("local")).not.toContain("agent")
-    expect(names("local")).not.toContain("wait_coworkers")
+    expect(names("local")).not.toContain("wait_subagents")
     expect(names("local")).toEqual(
-      names("fireworks").filter((name) => name !== "agent" && name !== "wait_coworkers"),
+      names("fireworks").filter((name) => name !== "agent" && name !== "wait_subagents"),
     )
   })
 
@@ -1085,13 +1085,13 @@ describe("subagent helpers", () => {
     )
   })
 
-  it("defines wait_coworkers as an input-free tool shown as agent activity", () => {
+  it("defines wait_subagents as an input-free tool shown as agent activity", () => {
     expect(
-      TOOL_DEFINITIONS.find((tool) => tool.name === "wait_coworkers")?.parameters,
+      TOOL_DEFINITIONS.find((tool) => tool.name === "wait_subagents")?.parameters,
     ).toMatchObject({ type: "object", properties: {} })
-    const call = parseSerializedToolCall("wait_coworkers", "")
-    expect(call).toEqual({ name: "wait_coworkers", input: {} })
-    expect(describeToolCall(call)).toMatchObject({ kind: "agent", action: "wait_coworkers" })
+    const call = parseSerializedToolCall("wait_subagents", "")
+    expect(call).toEqual({ name: "wait_subagents", input: {} })
+    expect(describeToolCall(call)).toMatchObject({ kind: "agent", action: "wait_subagents" })
   })
 
   it("refuses to run the loop-only tools outside the agent loop", async () => {
@@ -1101,8 +1101,8 @@ describe("subagent helpers", () => {
         input: { description: "Map the notes", prompt: "List note files." },
       }),
     ).rejects.toThrow("The agent tool runs inside the agent loop")
-    await expect(executeToolCall({ name: "wait_coworkers", input: {} })).rejects.toThrow(
-      "The wait_coworkers tool runs inside the agent loop",
+    await expect(executeToolCall({ name: "wait_subagents", input: {} })).rejects.toThrow(
+      "The wait_subagents tool runs inside the agent loop",
     )
   })
 })

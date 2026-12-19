@@ -80,7 +80,7 @@ export function WorkspacePanel({
   terminalFocus: number | undefined
 }) {
   // Drags update the local width immediately; the saved widths seed it and survive relaunches.
-  // Each tab has its own, so a document's wide Canvas never widens the coworker list. The wrapper
+  // Each tab has its own, so a document's wide Canvas never widens the subagent list. The wrapper
   // tells a double-click reset (width undefined) apart from "never touched".
   const [local, setLocal] = useState<RailWidth>()
   // The focused session's edits; the selection compares by entry, so it holds until one lands.
@@ -147,7 +147,7 @@ function SessionWorkspacePanel({
   const { api } = useDesktop()
   const { t } = useI18n()
   const [pickedTab, setPickedTab] = useState<WorkspacePanelTab>(
-    views.length > 0 ? "canvas" : "coworkers",
+    views.length > 0 ? "canvas" : "subagents",
   )
   // The document that last took the view shows, unless the user picked another one since.
   const [chosen, setChosen] = useState<{ key: string; at: number }>()
@@ -174,13 +174,13 @@ function SessionWorkspacePanel({
   }, [produced])
   // A tab exists while it has something to show; the rail itself leaves with the last one.
   const openTabs: readonly WorkspacePanelTab[] = [
-    ...(runs.length > 0 ? ["coworkers" as const] : []),
+    ...(runs.length > 0 ? ["subagents" as const] : []),
     ...(selected ? ["canvas" as const] : []),
     ...(documents.length > 0 ? ["documents" as const] : []),
     ...(changes.length > 0 ? ["changes" as const] : []),
     ...(terminal ? ["terminal" as const] : []),
   ]
-  const activeTab = openTabs.includes(pickedTab) ? pickedTab : (openTabs[0] ?? "coworkers")
+  const activeTab = openTabs.includes(pickedTab) ? pickedTab : (openTabs[0] ?? "subagents")
   // A trace belongs to the session whose runs are listed; focus moving elsewhere closes it.
   const [chosenTraceId, setOpenTraceId] = useState<string>()
   const openTraceId = runs.some((run) => run.toolCallId === chosenTraceId)
@@ -237,14 +237,14 @@ function SessionWorkspacePanel({
     return () => observer.disconnect()
   }, [hasContent, activeTab, t, theme, visible])
 
-  // A coworker starting brings Coworkers forward and a document taking the view brings Canvas
+  // A subagent starting brings Subagents forward and a document taking the view brings Canvas
   // forward; either reopens a hidden rail. Remounting with existing work changes nothing.
   const seenRuns = useRef(runs.length)
   useEffect(() => {
     const previous = seenRuns.current
     seenRuns.current = runs.length
     if (runs.length <= previous) return
-    setPickedTab("coworkers")
+    setPickedTab("subagents")
     if (!visible) void api.setAgentsPanelVisible(true)
   }, [runs.length, visible, api])
 
@@ -273,7 +273,7 @@ function SessionWorkspacePanel({
     Math.min(PANEL_MAX_WIDTH, viewportWidth - MAIN_MIN_WIDTH),
   )
   const defaultWidth =
-    activeTab === "coworkers" || activeTab === "documents"
+    activeTab === "subagents" || activeTab === "documents"
       ? 320
       : Math.min(560, Math.max(280, Math.round(viewportWidth * 0.38)))
   const clampWidth = (width: number) =>
@@ -423,7 +423,7 @@ function SessionWorkspacePanel({
             aria-label={t("panel.workspaceViews")}
             onKeyDown={selectTabWithKeyboard}
           >
-            {runs.length > 0 ? tab("coworkers", Box, t("panel.coworkers")) : null}
+            {runs.length > 0 ? tab("subagents", Box, t("panel.subagents")) : null}
             {selected ? tab("canvas", Frame, t("panel.canvas")) : null}
             {documents.length > 0 ? tab("documents", Files, t("panel.documents")) : null}
             {changes.length > 0 ? tab("changes", FileDiff, t("panel.changes")) : null}
@@ -451,7 +451,7 @@ function SessionWorkspacePanel({
         </div>
         <div className="workspaceRail-views">
           {runs.length > 0 ? (
-            <div {...view("coworkers")}>
+            <div {...view("subagents")}>
               <ul className="agentsRail-list">
                 {runs.map((run) => (
                   <li key={run.toolCallId} className="agentsRail-item">

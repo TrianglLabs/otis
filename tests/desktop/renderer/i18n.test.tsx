@@ -136,7 +136,7 @@ describe("desktop locale resolution", () => {
         "22 інструменти",
       ],
     ],
-  ] as const)("uses %s plural rules for coworker tool counts", (locale, expected) => {
+  ] as const)("uses %s plural rules for subagent tool counts", (locale, expected) => {
     const { t } = resolve(locale, [])
     expect(
       [0, 1, 2, 5, 12, 21, 22].map((tools) => agentSummary({ status: "complete", tools }, t)),

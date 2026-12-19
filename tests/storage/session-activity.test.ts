@@ -272,6 +272,56 @@ describe("session tool activity", () => {
     await expect(readSessionEvents(path)).rejects.toThrow("tool activity activityKind was invalid")
   })
 
+  it("reads a session saved when subagents were coworkers", async () => {
+    const cwd = await trackedTempDir()
+    const path = join(cwd, "coworkers.jsonl")
+    const messages: ChatMessage[] = [
+      { role: "user", content: "map the repo" },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_call",
+            toolCall: { id: "call_wait", name: "wait_coworkers", arguments: "{}" },
+          },
+        ],
+      },
+      { role: "tool", toolCallId: "call_wait", content: "1 coworker report(s)" },
+      { role: "user", content: "[Coworker report: Map]\n\nThree packages." },
+      { role: "user", content: "[Coworker failed: Docs]\n\nInterrupted." },
+      { role: "assistant", content: [{ type: "text", text: "Mapped." }] },
+    ]
+    const activity = {
+      toolCallId: "call_wait",
+      activityKind: "agent",
+      action: "wait_coworkers",
+      subject: "coworker reports",
+      label: "Waiting for coworkers: coworker reports",
+    }
+    const events = [
+      { seq: 1, sessionId: "default", at: "now", type: "session_started", version: 1 },
+      {
+        seq: 2,
+        sessionId: "default",
+        at: "later",
+        type: "turn_completed",
+        promptId: "prompt_1",
+        messages,
+        toolActivities: [activity],
+      },
+    ]
+    await writeFile(path, `${events.map((event) => JSON.stringify(event)).join("\n")}\n`)
+
+    const [, turn] = await readSessionEvents(path)
+    expect(turn).toMatchObject({ toolActivities: [{ ...activity, action: "wait_subagents" }] })
+    // Delivered reports are model context, then as now, not prompts the user typed.
+    const transcript = new TranscriptStore("/work")
+    transcript.replaceMessages(messages)
+    expect(
+      transcript.entries.filter((entry) => entry.speaker === "You").map((entry) => entry.text),
+    ).toEqual(["map the repo"])
+  })
+
   it("replaces prior tool activities with the activities retained by compaction", async () => {
     const cwd = await trackedTempDir()
     const session = await openSession({ cwd, directory: join(cwd, "sessions") })

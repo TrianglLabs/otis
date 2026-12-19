@@ -212,7 +212,7 @@ describe("OnboardingPage", () => {
     expect(await screen.findByText(/Your personal AI agent/)).toBeTruthy()
   })
 
-  it("never shows the coworkers panel while onboarding owns the window", async () => {
+  it("never shows the subagents panel while onboarding owns the window", async () => {
     const api = fakeApi({
       getSnapshot: vi.fn(async () => ({
         ...SNAPSHOT,
@@ -232,7 +232,7 @@ describe("OnboardingPage", () => {
     await renderApp(api)
 
     expect(await screen.findByRole("heading", { name: "Welcome to Otis" })).toBeTruthy()
-    expect(screen.queryByLabelText("Coworkers")).toBeNull()
+    expect(screen.queryByLabelText("Subagents")).toBeNull()
   })
 
   it("cloud path saves the Fireworks key, then lists hosted models without PAIR entries", async () => {

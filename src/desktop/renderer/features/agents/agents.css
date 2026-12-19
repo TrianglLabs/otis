@@ -1,4 +1,4 @@
-/* The shared workspace rail and coworker trace overlay. Rows clone the session-row anatomy; the overlay reuses
+/* The shared workspace rail and subagent trace overlay. Rows clone the session-row anatomy; the overlay reuses
    the shared backdrop and enter animation from components.css. */
 
 /* A sheet inset from the window's edges, so the conversation and the work beside it read as two
@@ -172,7 +172,7 @@
     visibility 0s linear 220ms;
 }
 
-.workspaceRail-view-coworkers {
+.workspaceRail-view-subagents {
   transform: translateX(-12px);
 }
 

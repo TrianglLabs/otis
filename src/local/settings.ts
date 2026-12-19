@@ -42,7 +42,7 @@ import { localConfigDirectory } from "./paths.js"
 import { type AchievementId, isAchievementId } from "./stats.js"
 
 export const WORKSPACE_PANEL_TABS = [
-  "coworkers",
+  "subagents",
   "canvas",
   "documents",
   "changes",
@@ -621,7 +621,10 @@ async function readSettingsFile(options: SettingsFileOptions): Promise<SettingsF
   if (value.achievementsSeen !== undefined && !Array.isArray(value.achievementsSeen)) {
     throw new Error("Invalid Otis config: achievementsSeen must be an array.")
   }
-  const achievementsSeen = value.achievementsSeen?.filter(isAchievementId)
+  // The subagent medal was the coworker medal, and one seen then stays seen.
+  const achievementsSeen = value.achievementsSeen
+    ?.map((id) => (id === "coworker" ? "subagent" : id))
+    .filter(isAchievementId)
   const hiddenModels = optionalStringList(value.hiddenModels, "hiddenModels")
   const favoriteModels = optionalStringList(value.favoriteModels, "favoriteModels")
   const hiddenSkills = optionalStringList(value.hiddenSkills, "hiddenSkills")

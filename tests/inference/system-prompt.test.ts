@@ -138,8 +138,8 @@ describe("system prompt", () => {
     })
 
     expect(withAgent).toContain("Delegation:")
-    expect(withAgent).toContain("call wait_coworkers")
-    expect(withAgent).toContain("coworkers")
+    expect(withAgent).toContain("call wait_subagents")
+    expect(withAgent).toContain("subagents")
     expect(withoutAgent).not.toContain("Delegation:")
     expect(withoutAgent).not.toContain("Use agent")
     expect(withoutAgent).not.toContain("subagent")
