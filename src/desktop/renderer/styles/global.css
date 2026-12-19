@@ -15,10 +15,6 @@ body {
   font-family: var(--font-ui);
   font-optical-sizing: auto;
   font-size: var(--text-ui);
-  /* Inter's tailed l and open digits keep l, I and 1 apart at UI sizes; text sizes run a hair
-     tight, as Inter is drawn for. */
-  font-feature-settings: "cv05", "ss01";
-  letter-spacing: -0.006em;
   line-height: 1.45;
   color: var(--text);
   background: var(--bg);
@@ -32,7 +28,6 @@ kbd,
 pre,
 samp {
   letter-spacing: 0;
-  font-feature-settings: normal;
 }
 
 ::selection {

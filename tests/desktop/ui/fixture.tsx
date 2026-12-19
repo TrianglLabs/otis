@@ -398,11 +398,11 @@ async function runDesktopUiChecks() {
       "Provider text gains an accent on hover",
     )
   }
-  // Usage has a tab of its own: the activity bars, the capped model list, and the day highlight.
+  // Usage has a tab of its own: the activity matrix, the capped model list, and the day highlight.
   settingsTabs[5].click()
   await until(
-    () => document.querySelectorAll(".settingsUsage-bar").length === 30,
-    "Usage tab did not show the activity bars",
+    () => document.querySelectorAll(".settingsUsage-day").length === 30,
+    "Usage tab did not show the activity matrix",
   )
   assert(
     document.querySelectorAll(".settingsUsage-model").length === 5,
@@ -417,19 +417,22 @@ async function runDesktopUiChecks() {
     () => document.querySelectorAll(".settingsUsage-model").length === 6,
     "Show more did not reveal the remaining models",
   )
-  const usageDay = element(
-    '.settingsUsage-barSlot:not([data-empty="true"])',
-  ).getBoundingClientRect()
+  // The chart sits below the fold at this window size.
+  element(".settingsUsage-tiles").scrollIntoView({ block: "center" })
+  await pause()
+  const usageDay = element(".settingsUsage-day:has(i[data-fill])").getBoundingClientRect()
+  const usageX = Math.round(usageDay.x + usageDay.width / 2)
+  const usageY = Math.round(usageDay.y + usageDay.height / 2)
   await nativeInput({
     events: [
-      {
-        type: "mouseMove",
-        x: Math.round(usageDay.x + usageDay.width / 2),
-        y: Math.round(usageDay.y + usageDay.height / 2),
-      },
+      { type: "mouseMove", x: usageX, y: usageY - 200 },
+      { type: "mouseMove", x: usageX, y: usageY },
     ],
   })
-  await pause()
+  await until(
+    () => document.querySelector(".settingsUsage-tip") !== null,
+    "Hovering a usage day did not show its counts",
+  )
   await nativeInput({ screenshot: true, screenshotName: "settings-usage-highlight" })
   await nativeInput({ events: [{ type: "mouseMove", x: 500, y: 100 }] })
   // Back on Inference, the panel is a fresh mount: the local server form opens from its row.

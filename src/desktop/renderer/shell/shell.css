@@ -242,7 +242,7 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  margin: 12px 0 6px;
+  margin: 16px 0 10px;
   color: var(--text);
   font-weight: 560;
 }
@@ -257,11 +257,44 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The share as a row of the Otis mark's tiles, a used place in ink, amber then red as compaction
+   nears, as the ring turns. Twenty-four fill the popover's width. */
+.contextMeter-tiles {
+  --tile: 9px;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.contextRing-near .contextMeter-tiles > i[data-fill] {
+  background: var(--warning);
+}
+
+.contextRing-full .contextMeter-tiles > i[data-fill] {
+  background: var(--danger);
+}
+
+.contextMeter-popover .partsBar {
+  height: 6px;
+  margin-bottom: 10px;
+}
+
 .contextMeter-rows {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 4px 12px;
   margin: 0;
+}
+
+.contextMeter-rows dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.contextMeter-rows .swatch {
+  width: 7px;
+  height: 7px;
 }
 
 .contextMeter-rows dd {

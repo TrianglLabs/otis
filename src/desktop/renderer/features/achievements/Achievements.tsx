@@ -22,7 +22,7 @@ import {
   useRef,
   useState,
 } from "react"
-import type { AchievementId } from "../../../../local/stats.js"
+import type { AchievementId, LocalStats } from "../../../../local/stats.js"
 import { Icon } from "../../components/Icon.js"
 import { useI18n } from "../../i18n/index.js"
 import type { MessageKey } from "../../i18n/messages/en.js"
@@ -30,9 +30,18 @@ import { useDesktop, useDesktopState } from "../../runtime.js"
 
 /**
  * In display order. Firsts are earned once; `repeats` ones tally each time; `secret` ones hide
- * until earned.
+ * until earned. One earned by reaching a count names it in `goal`, how far along and how far to
+ * go, and shows the way there as a row of tiles while it is locked.
  */
-const ACHIEVEMENTS: Record<AchievementId, { icon: LucideIcon; secret?: true; repeats?: true }> = {
+const ACHIEVEMENTS: Record<
+  AchievementId,
+  {
+    icon: LucideIcon
+    secret?: true
+    repeats?: true
+    goal?: (stats: LocalStats) => [have: number, need: number]
+  }
+> = {
   "first-session": { icon: Rocket },
   "local-model": { icon: Laptop },
   "hosted-model": { icon: Cloud },
@@ -40,11 +49,11 @@ const ACHIEVEMENTS: Record<AchievementId, { icon: LucideIcon; secret?: true; rep
   document: { icon: Frame },
   skill: { icon: Puzzle },
   "deep-work": { icon: Clock, repeats: true },
-  "week-streak": { icon: Flame, repeats: true },
+  "week-streak": { icon: Flame, repeats: true, goal: (stats) => [stats.streak, 7] },
   "night-owl": { icon: Moon, secret: true, repeats: true },
   "early-bird": { icon: Sunrise, secret: true, repeats: true },
-  "ten-workspaces": { icon: FolderOpen },
-  "thirty-days": { icon: CalendarDays },
+  "ten-workspaces": { icon: FolderOpen, goal: (stats) => [stats.workspaces, 10] },
+  "thirty-days": { icon: CalendarDays, goal: (stats) => [stats.activeDays, 30] },
 }
 const ACHIEVEMENT_IDS = Object.keys(ACHIEVEMENTS) as AchievementId[]
 
@@ -63,12 +72,16 @@ function restMedal(event: PointerEvent<HTMLDivElement>) {
   event.currentTarget.style.removeProperty("--py")
 }
 
-/** The Achievements settings tab: every medal, earned ones dated, fresh ones marked new. */
+/**
+ * The Achievements settings tab: headline figures as the Usage page leads with them, then every
+ * medal, earned ones dated, fresh ones marked new, and locked counted ones tiled toward their goal.
+ */
 export function AchievementsTab() {
   const { api } = useDesktop()
   const { locale, t } = useI18n()
   const state = useDesktopState("stats", "freshAchievements")
-  const earned = state?.stats?.achievements ?? {}
+  const stats = state?.stats
+  const earned = stats?.achievements ?? {}
   const fresh = state?.freshAchievements ?? []
   // Leaving the tab counts as having looked: the "New" marks and the dots clear then.
   const unseen = useRef(false)
@@ -80,41 +93,99 @@ export function AchievementsTab() {
     [api],
   )
   const date = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" })
+  const owned = ACHIEVEMENT_IDS.filter((id) => earned[id])
+  const latest = owned.sort((a, b) => (earned[b]?.at ?? "").localeCompare(earned[a]?.at ?? ""))[0]
+  const secrets = ACHIEVEMENT_IDS.filter((id) => ACHIEVEMENTS[id].secret)
+  const figures: { label: string; value: number; of?: number; note: string }[] = stats
+    ? [
+        {
+          label: t("achievements.earned"),
+          value: owned.length,
+          of: ACHIEVEMENT_IDS.length,
+          note: latest ? t("achievements.latest", { title: t(title(latest)) }) : "",
+        },
+        {
+          label: t("achievements.times"),
+          value: owned.reduce((sum, id) => sum + (earned[id]?.count ?? 0), 0),
+          note: t("achievements.timesNote"),
+        },
+        {
+          label: t("achievements.secrets"),
+          value: secrets.filter((id) => earned[id]).length,
+          of: secrets.length,
+          note: t("achievements.secretsNote"),
+        },
+        {
+          label: t("settings.usageStreak"),
+          value: stats.streak,
+          note: `${t("settings.usageActiveDays")} ${stats.activeDays}`,
+        },
+      ]
+    : []
   return (
-    <div className="achievements">
-      {ACHIEVEMENT_IDS.map((id) => {
-        const { icon, secret, repeats } = ACHIEVEMENTS[id]
-        const got = earned[id]
-        const hidden = secret && !got
-        const isNew = fresh.includes(id)
-        return (
-          <div
-            key={id}
-            className="achievement"
-            data-earned={got ? "true" : undefined}
-            data-new={isNew ? "true" : undefined}
-            onPointerMove={lightMedal}
-            onPointerLeave={restMedal}
-          >
-            <span className="achievement-badge">
-              {isNew ? <span className="achievement-new">{t("achievements.new")}</span> : null}
-              {repeats && got && got.count > 1 ? (
-                <span className="achievement-count">×{got.count}</span>
+    <div className="achievementsPage">
+      {figures.length ? (
+        <div className="statFigures">
+          {figures.map(({ label, value, of, note }) => (
+            <div key={label} className="statFigure">
+              <span>{label}</span>
+              <strong>
+                {value}
+                {of ? <span className="statFigure-unit">/{of}</span> : null}
+              </strong>
+              <span>{note}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="achievements">
+        {ACHIEVEMENT_IDS.map((id) => {
+          const { icon, secret, repeats, goal } = ACHIEVEMENTS[id]
+          const got = earned[id]
+          const hidden = secret && !got
+          const isNew = fresh.includes(id)
+          // A counted medal still locked shows the way: a tile a step, the steps taken in ink.
+          const [have, need] = (!got && stats && goal?.(stats)) || [0, 0]
+          return (
+            <div
+              key={id}
+              className="achievement"
+              data-earned={got ? "true" : undefined}
+              data-new={isNew ? "true" : undefined}
+              onPointerMove={lightMedal}
+              onPointerLeave={restMedal}
+            >
+              <span className="achievement-badge">
+                {isNew ? <span className="achievement-new">{t("achievements.new")}</span> : null}
+                {repeats && got && got.count > 1 ? (
+                  <span className="achievement-count">×{got.count}</span>
+                ) : null}
+                <Icon icon={hidden ? Lock : icon} size={32} strokeWidth={1.75} />
+              </span>
+              <span className="achievement-title">
+                {hidden ? t("achievements.hidden") : t(title(id))}
+              </span>
+              <span className="achievement-detail">
+                {hidden ? t("achievements.hiddenHint") : t(detail(id))}
+              </span>
+              {need ? (
+                <span className="achievement-goal" aria-hidden="true">
+                  {Array.from({ length: need }, (_, step) => (
+                    <i key={step} className="tile" data-fill={step < have || undefined} />
+                  ))}
+                </span>
               ) : null}
-              <Icon icon={hidden ? Lock : icon} size={32} strokeWidth={1.75} />
-            </span>
-            <span className="achievement-title">
-              {hidden ? t("achievements.hidden") : t(title(id))}
-            </span>
-            <span className="achievement-detail">
-              {hidden ? t("achievements.hiddenHint") : t(detail(id))}
-            </span>
-            <span className="achievement-date">
-              {got ? date.format(new Date(got.at)) : t("achievements.locked")}
-            </span>
-          </div>
-        )
-      })}
+              <span className="achievement-date">
+                {got
+                  ? date.format(new Date(got.at))
+                  : need
+                    ? t("achievements.progress", { have: Math.min(have, need), need })
+                    : t("achievements.locked")}
+              </span>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

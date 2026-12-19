@@ -228,9 +228,7 @@ describe("model card", () => {
     const figures = (name: string) => {
       fireEvent.click(within(list).getByRole("button", { name: `About ${name}` }))
       const card = within(dialog).getByRole("article", { name })
-      const shown = [...card.querySelectorAll(".modelCard-score dd")].map(
-        (figure) => figure.textContent,
-      )
+      const shown = [...card.querySelectorAll(".statFigure dd")].map((figure) => figure.textContent)
       fireEvent.click(within(card).getByRole("button", { name: "Models" }))
       return shown
     }

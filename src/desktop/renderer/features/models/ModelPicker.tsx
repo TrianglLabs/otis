@@ -684,7 +684,7 @@ export function ModelCard({
         : []),
     ]
   }
-  // A hosted model's scores, each with where it comes from, in tiles of their own.
+  // A hosted model's scores, each a headline figure saying where it comes from.
   const scoreStats = [
     ...(score?.intelligence !== undefined
       ? [
@@ -763,11 +763,11 @@ export function ModelCard({
           {summary ? <p className="modelCard-summary">{summary}</p> : null}
         </header>
         {scoreStats.length ? (
-          <dl className="modelCard-scores">
+          <dl className="statFigures">
             {scoreStats.map((stat) => (
-              <div key={stat.term} className="modelCard-score">
-                <dd>{stat.value}</dd>
+              <div key={stat.term} className="statFigure">
                 <dt>{stat.term}</dt>
+                <dd>{stat.value}</dd>
                 <span>{stat.hint}</span>
               </div>
             ))}
@@ -785,7 +785,7 @@ export function ModelCard({
                   </span>
                 ) : null}
               </dd>
-              {stat.caption ? <span className="modelCard-caption">{stat.caption}</span> : null}
+              {stat.caption ? <span>{stat.caption}</span> : null}
             </div>
           ))}
         </dl>

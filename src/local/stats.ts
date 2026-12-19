@@ -52,6 +52,8 @@ export type LocalStats = UsageTotals & {
   avgTokensPerSession: number
   avgSessionSeconds: number
   activeDays: number
+  /** Workspaces with a recorded prompt, toward "ten workspaces". */
+  workspaces: number
   todayTokens: number
   recentActivity: LocalUsageDay[]
   /**
@@ -296,6 +298,7 @@ export async function calculateLocalStats(
     avgTokensPerSession: sessionCount === 0 ? 0 : totals.totalTokens / sessionCount,
     avgSessionSeconds: sessionCount === 0 ? 0 : totalDurationSeconds / sessionCount,
     activeDays: days.size,
+    workspaces: firsts.length,
     todayTokens,
     recentActivity,
     modelUsage,

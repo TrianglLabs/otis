@@ -1,9 +1,25 @@
 /* Achievements — medallions on the settings tab and the banners that announce a new one. */
 
+/* Headline figures over the medals, a figure over each column of medals and centered as they
+   are, spaced as the Usage page spaces its sections. */
+.achievementsPage {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.achievementsPage > .statFigures,
 .achievements {
   display: grid;
+  grid-auto-flow: row;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
+}
+
+.achievementsPage .statFigure {
+  align-items: center;
+  padding: 0 10px;
+  text-align: center;
 }
 
 .achievement {
@@ -41,7 +57,13 @@
   transition-duration: 60ms;
 }
 
+/* Earned medals in ink; the accent is for the ones just earned. */
 .achievement[data-earned="true"] .achievement-badge {
+  border-color: var(--text);
+  color: var(--text);
+}
+
+.achievement[data-new="true"] .achievement-badge {
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -95,8 +117,8 @@
   bottom: -2px;
   padding: 2px 7px;
   border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--text);
+  color: var(--bg);
   font-size: var(--text-micro);
   font-weight: 600;
   line-height: 1.3;
@@ -116,6 +138,17 @@
 
 .achievement-date {
   margin-top: 6px;
+}
+
+/* The way to a counted medal in the Otis mark's tiles, a step taken in ink, in rows of ten. */
+.achievement-goal {
+  --tile: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  max-width: 98px;
+  margin-top: 10px;
 }
 
 /* Banners drop in top-centre under the header and stack like toasts, newest in front, the ones

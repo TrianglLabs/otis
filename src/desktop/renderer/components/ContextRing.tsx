@@ -10,12 +10,15 @@ import { useI18n } from "../i18n/index.js"
 
 const RADIUS = 6
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS
+/** Tiles in the breakdown's row, the last reached at the compaction point. */
+const CONTEXT_TILES = 24
 
 /**
  * How full the session's context is, as a ring that closes on the point where the conversation
  * compacts, with the share beside it: quiet while there is room, amber as compaction nears.
- * Hover or keyboard focus opens the breakdown: tokens used and the compaction point, then the
- * last request and the session's usage when there are any.
+ * Hover or keyboard focus opens the breakdown in the Usage page's manner: the share as a row of
+ * tiles, tokens used and the compaction point, then the last request and the session's usage as
+ * bars of ink over their parts when there are any.
  */
 export function ContextRing({
   tokens,
@@ -57,6 +60,15 @@ export function ContextRing({
           {t("header.context")}
           <span>{t("header.contextShare", { percent: `${percent}%` })}</span>
         </p>
+        <span className="contextMeter-tiles" aria-hidden="true">
+          {Array.from({ length: CONTEXT_TILES }, (_, tile) => (
+            <i
+              key={tile}
+              className="tile"
+              data-fill={tile < Math.round((percent / 100) * CONTEXT_TILES) || undefined}
+            />
+          ))}
+        </span>
         <dl className="contextMeter-rows">
           <dt>{t("header.contextUsed")}</dt>
           <dd>{formatTokenCount(tokens)}</dd>
@@ -83,10 +95,20 @@ function UsageRows({ title, usage }: { title: string; usage: UsageTotals }) {
         {title}
         {hitRate ? <span>{hitRate}</span> : null}
       </p>
+      <div className="partsBar" aria-hidden="true">
+        {rows
+          .filter((row) => row.tokens > 0)
+          .map((row) => (
+            <i key={row.id} style={{ flexGrow: row.tokens, background: row.color }} />
+          ))}
+      </div>
       <dl className="contextMeter-rows">
         {rows.map((row) => (
           <Fragment key={row.id}>
-            <dt>{row.label}</dt>
+            <dt>
+              <i className="swatch" style={{ background: row.color }} />
+              {row.label}
+            </dt>
             <dd>{formatTokenCount(row.tokens)}</dd>
           </Fragment>
         ))}
