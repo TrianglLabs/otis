@@ -15,7 +15,6 @@ import {
   validateLocalThinkingSelection,
 } from "../../../inference/local-thinking.js"
 import type {
-  HostedPickerChoice,
   LocalPickerChoice,
   ModelPickerChoice,
   ModelPickerItem,
@@ -28,6 +27,9 @@ import {
   type HostedProvider,
   isHostedProvider,
   type ModelScores,
+  SCORE_AREAS,
+  type ScoreArea,
+  scoreKey,
 } from "../../../inference/types.js"
 import type { LocalUsageDay } from "../../../local/stats.js"
 import type { ManagedSkillSource } from "../../../skills/catalog.js"
@@ -44,8 +46,9 @@ import {
   type DesktopEvent,
   type DesktopSnapshot,
   type DesktopStatus,
+  type HubDiscovery,
   type HubModelView,
-  type HubRepo,
+  type HubRepoView,
   type LlamaCppStatus,
   MAX_PANES,
   type MemoryEntry,
@@ -864,11 +867,58 @@ ET`
   return new TextEncoder().encode(document)
 }
 
-/** What the demo finds on Hugging Face, most downloaded first. */
-const DEMO_HUB_REPOS: HubRepo[] = [
-  { id: "unsloth/Qwen3.8-27B-GGUF", downloads: 9_110_864, likes: 6_239 },
-  { id: "ggml-org/gemma-4-12B-it-GGUF", downloads: 1_204_311, likes: 812 },
-  { id: "bartowski/Ornith-1.5-9B-GGUF", downloads: 402_118, likes: 233 },
+/** A repository the demo finds, sized for its 36 GB Mac. */
+function demoRepo(
+  id: string,
+  billions: number,
+  contextLength: number,
+  downloads: number,
+  fit: HubRepoView["fit"],
+  vision = true,
+): HubRepoView {
+  return {
+    id,
+    downloads,
+    likes: Math.round(downloads / 900),
+    trending: Math.round(downloads / 70_000),
+    parameters: billions * 1e9,
+    contextLength,
+    supportsImageInput: vision,
+    templateTakesTools: true,
+    fit,
+  }
+}
+
+/** What the demo finds on Hugging Face, trending first. */
+/**
+ * What Compare shows of the demo's hosted models, by score key: the intelligence index, GPQA
+ * accuracy and cost per question, then input and output dollars per million tokens.
+ */
+const DEMO_BENCHMARKS: Record<string, [number, number, number, number, number]> = {
+  gpt62sol: [80, 0.92, 0.38, 2.5, 15],
+  claudeopus55: [78, 0.91, 0.42, 5, 25],
+  gemini4carbon: [77, 0.9, 0.21, 2, 12],
+  claudesonnet55: [72, 0.86, 0.19, 3, 15],
+  kimik3: [70, 0.85, 0.05, 0.6, 2.5],
+  deepseekv4pro0813: [69, 0.84, 0.03, 0.5, 1.6],
+  gpt61terra: [68, 0.83, 0.06, 0.4, 2.4],
+  glm53: [67, 0.82, 0.04, 0.6, 2.2],
+  deepseekv41flash: [60, 0.76, 0.01, 0.12, 0.5],
+  claudehaiku55: [58, 0.74, 0.05, 1, 5],
+  glm53flash: [56, 0.72, 0.008, 0.1, 0.4],
+  inkling2mini: [52, 0.68, 0.006, 0.08, 0.3],
+}
+
+const DEMO_HUB_REPOS: HubRepoView[] = [
+  demoRepo("unsloth/Qwen4-35B-A3B-GGUF", 35, 1_048_576, 37_639_329, "fits"),
+  demoRepo("unsloth/DeepSeek-V4.1-Flash-1214-GGUF", 748, 1_048_576, 12_480_112, "large"),
+  demoRepo("unsloth/Muse-Glimmer-1.5-30B-GGUF", 30, 1_048_576, 8_302_455, "fits"),
+  demoRepo("unsloth/NemoChonk-Nano-95B-A7B-GGUF", 95, 1_048_576, 4_118_904, "large", false),
+  demoRepo("unsloth/Saluki-2-40B-GGUF", 40, 262_144, 2_904_331, "offload", false),
+  demoRepo("ggml-org/Nanbeige4.3-3B-GGUF", 3, 524_288, 1_877_020, "fits", false),
+  demoRepo("ggml-org/Ternary-Bonsai-2.5-27B-GGUF", 27, 262_144, 1_240_516, "fits", false),
+  demoRepo("unsloth/Inkling-2-Mini-GGUF", 26, 1_048_576, 1_102_877, "fits"),
+  demoRepo("ggml-org/Ornith-1.5-4B-GGUF", 4, 262_144, 402_118, "fits", false),
 ]
 
 /**
@@ -3451,9 +3501,21 @@ class DemoRuntime implements DesktopApi {
     ]
   }
 
-  /** The demo has no OpenRouter key, so no scores. */
+  /** Each area's leader rotates through the models, so Best for names several. */
   async listModelScores(): Promise<ModelScores> {
-    return {}
+    const areas = Object.keys(SCORE_AREAS) as ScoreArea[]
+    return Object.fromEntries(
+      Object.entries(DEMO_BENCHMARKS).map(([key, [intelligence, accuracy, costPerTask]], index) => [
+        key,
+        {
+          intelligence,
+          gpqa: { accuracy, costPerTask },
+          areas: Object.fromEntries(
+            areas.map((area, at) => [area, intelligence + ((at + index * 5) % 12)]),
+          ),
+        },
+      ]),
+    )
   }
 
   async listModelCatalogs(): Promise<ModelCatalogs> {
@@ -3469,7 +3531,11 @@ class DemoRuntime implements DesktopApi {
         HOSTED_PROVIDERS.filter((provider) => this.#state.hostedConfigured[provider]).map(
           (provider) => [
             provider,
-            DEMO_MODELS.filter((item): item is HostedPickerChoice => item.provider === provider),
+            DEMO_MODELS.flatMap((item) => {
+              if (item.provider !== provider) return []
+              const bench = DEMO_BENCHMARKS[scoreKey(item.id)]
+              return [bench ? { ...item, price: { input: bench[3], output: bench[4] } } : item]
+            }),
           ],
         ),
       ),
@@ -3546,11 +3612,26 @@ class DemoRuntime implements DesktopApi {
     return { ok: true }
   }
 
-  async searchHuggingFace(query: string): Promise<HubRepo[]> {
+  async discoverHuggingFace(): Promise<HubDiscovery> {
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const publishers = ["unsloth", "ggml-org"]
+    // Qwen4, Muse Glimmer, and Inkling are in the curated catalog already, so none is recommended.
+    const recommended = DEMO_HUB_REPOS.filter(
+      (repo) =>
+        repo.fit === "fits" &&
+        publishers.includes(repo.id.split("/")[0]) &&
+        !/Qwen4|Muse-Glimmer|Inkling/.test(repo.id),
+    )
+    return { publishers, recommended: recommended.slice(0, 3), trending: DEMO_HUB_REPOS }
+  }
+
+  async searchHuggingFace(filter: { query?: string; author?: string }): Promise<HubRepoView[]> {
     await new Promise((resolve) => setTimeout(resolve, 400))
-    const words = query.toLowerCase().split(/[\s/]+/)
-    return DEMO_HUB_REPOS.filter((repo) =>
-      words.every((word) => repo.id.toLowerCase().includes(word)),
+    const words = (filter.query ?? "").toLowerCase().split(/[\s/]+/)
+    return DEMO_HUB_REPOS.filter(
+      (repo) =>
+        (!filter.author || repo.id.startsWith(`${filter.author}/`)) &&
+        words.every((word) => repo.id.toLowerCase().includes(word)),
     )
   }
 

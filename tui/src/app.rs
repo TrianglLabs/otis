@@ -28,7 +28,7 @@ const COMMANDS: [(&str, &str); 18] = [
     ("/fork", "Branch this session into a new one"),
     ("/model", "Choose a model"),
     ("/connect", "Add a provider's API key or a local model server"),
-    ("/hub", "Add a GGUF model from Hugging Face: /hub <search or link>"),
+    ("/hub", "Add a GGUF model from Hugging Face, or search: /hub [search or link]"),
     ("/queue", "Run a separate follow-up after this turn: /queue <prompt>"),
     ("/copy", "Copy the last answer to the clipboard"),
     ("/effort", "Set the local model's thinking effort"),
@@ -699,26 +699,62 @@ impl App {
                     _ => self.tell(format!("Write to {address} with your feedback."), false),
                 }
             }
+            // A search's repositories, or, with none, the recommended ones over the trending ones;
+            // each with its size, window, and how it would likely run here.
             Reply::Hub => {
                 #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
                 struct Repo {
                     id: String,
                     downloads: u64,
-                    likes: u64,
+                    parameters: Option<f64>,
+                    context_length: Option<u64>,
+                    supports_image_input: bool,
+                    fit: Option<String>,
                 }
-                let repos: Vec<Repo> = serde_json::from_value(value).unwrap_or_default();
-                let rows = repos.into_iter().map(|repo| Row {
-                    detail: format!(
-                        "{} downloads · {} likes",
-                        compact(repo.downloads),
-                        compact(repo.likes)
-                    ),
-                    label: repo.id.clone(),
-                    key: repo.id,
-                    ..Row::default()
-                });
+                #[derive(Deserialize)]
+                struct Discovery {
+                    recommended: Vec<Repo>,
+                    trending: Vec<Repo>,
+                }
+                let row = |repo: Repo| {
+                    let mut detail: Vec<String> = Vec::new();
+                    detail.extend(repo.parameters.map(parameters));
+                    detail.extend(repo.context_length.map(context_window));
+                    detail.push(if repo.supports_image_input { "Vision" } else { "Text" }.into());
+                    detail.push(format!("{} downloads", compact(repo.downloads)));
+                    // A fit goes unsaid, as on the desktop.
+                    match repo.fit.as_deref() {
+                        Some("offload") => detail.push("Runs partly on the CPU".into()),
+                        Some("large") => detail.push("Too large for this computer".into()),
+                        _ => {}
+                    }
+                    Row {
+                        detail: detail.join(" · "),
+                        label: repo.id.clone(),
+                        key: repo.id,
+                        ..Row::default()
+                    }
+                };
+                let rows: Vec<Row> = if value.is_array() {
+                    let repos: Vec<Repo> = serde_json::from_value(value).unwrap_or_default();
+                    repos.into_iter().map(row).collect()
+                } else {
+                    let Ok(Discovery { recommended, trending }) = serde_json::from_value(value)
+                    else {
+                        return;
+                    };
+                    // A recommended repository is not listed again under trending.
+                    let picked: Vec<String> = recommended.iter().map(|r| r.id.clone()).collect();
+                    let mut rows =
+                        vec![Row::header("recommended", "Recommended for this computer")];
+                    rows.extend(recommended.into_iter().map(row));
+                    rows.push(Row::header("trending", "Trending on Hugging Face"));
+                    rows.extend(trending.into_iter().filter(|r| !picked.contains(&r.id)).map(row));
+                    rows
+                };
                 if let Some(picker) = self.open_picker(PickerKind::Hub) {
-                    picker.rows = rows.collect();
+                    picker.rows = rows;
                     picker.loading = false;
                 }
             }
@@ -809,25 +845,27 @@ impl App {
                     detail: detail.into(),
                     ..Row::default()
                 };
+                // Build tags are left out, as on the desktop.
+                let newer = llama.latest.is_some_and(|l| number(&l) > number(&llama.build));
                 let running = if llama.build == llama.tested {
-                    "tested with this version of Otis".to_string()
+                    "tested with this version of Otis"
                 } else {
-                    format!("newer than the tested {}", llama.tested)
+                    "newer than the version Otis was tested with"
                 };
-                let mut rows =
-                    vec![Row { disabled: true, ..row("build", llama.build.clone(), &running) }];
-                if let Some(latest) = llama.latest.filter(|l| number(l) > number(&llama.build)) {
-                    let about = "the newest build, checked against GitHub's checksum";
-                    rows.push(row("latest", format!("Update to {latest}"), about));
+                let state = if newer { "Update available" } else { "Up to date" };
+                let mut rows = vec![Row { disabled: true, ..row("build", state.into(), running) }];
+                if newer {
+                    let about = "the newest version, checked against GitHub's checksum";
+                    rows.push(row("latest", "Update".into(), about));
                 }
                 if llama.build != llama.tested {
-                    let about = "the build this version of Otis was tested with";
-                    rows.push(row("tested", format!("Go back to {}", llama.tested), about));
+                    let about = "the version this release of Otis was tested with";
+                    rows.push(row("tested", "Use tested version".into(), about));
                 }
-                let auto = "moves to the newest build when a local model first loads";
+                let auto = "moves to the newest version when a local model first loads";
                 rows.push(Row {
                     active: llama.auto_update,
-                    ..row("auto", "Keep llama.cpp up to date".into(), auto)
+                    ..row("auto", "Update automatically".into(), auto)
                 });
                 if let Some(picker) = self.open_picker(PickerKind::Llama) {
                     // The row chosen stays, unless the change took it away.
@@ -1400,12 +1438,14 @@ impl App {
             },
             "/model" => self.open_models(),
             "/connect" => self.open_providers(),
-            "/hub" if argument.is_empty() => {
-                self.tell("Name a model to find: /hub <search or link>", true)
-            }
+            // Bare, what would run here and what is trending; with text, a search.
             "/hub" => {
-                let (kind, args) = (PickerKind::Hub, vec![json!(argument)]);
-                self.open_loading(kind, "Hugging Face", "searchHuggingFace", args, Reply::Hub);
+                let (method, args) = if argument.is_empty() {
+                    ("discoverHuggingFace", vec![])
+                } else {
+                    ("searchHuggingFace", vec![json!({ "query": argument })])
+                };
+                self.open_loading(PickerKind::Hub, "Hugging Face", method, args, Reply::Hub);
             }
             // Through the terminal's clipboard escape, so it reaches the clipboard of the computer
             // the terminal runs on, over SSH too.
@@ -2311,7 +2351,7 @@ fn settings_rows(status: &Status) -> Vec<Row> {
     vec![
         row("theme", "Theme", capitalized(&status.theme)),
         row("shown", "Models in the picker", format!("{} hidden", status.hidden_models.len())),
-        row("llama", "llama.cpp", "Update it, or go back to the tested build".into()),
+        row("llama", "llama.cpp", "Update it, or go back to the tested version".into()),
         row("thinking", "Thinking traces", on(status.thinking_visible)),
         row("permissions", "Approve edits and commands", approve.into()),
         row("notify", "Bell when a turn finishes", on(status.notify_on_completion)),
@@ -2356,6 +2396,14 @@ fn gigabytes(bytes: f64) -> String {
     let gib = bytes / 1_073_741_824.0;
     let figure = if gib >= 10.0 { format!("{gib:.0}") } else { format!("{gib:.1}") };
     format!("{} GB", figure.trim_end_matches(".0"))
+}
+
+/// A parameter count as model names write it, like the desktop's `formatParameters`: 35B, 350M.
+fn parameters(count: f64) -> String {
+    if count < 1e9 {
+        return format!("{}M", (count / 1e6).round());
+    }
+    format!("{}B", format!("{:.1}", count / 1e9).trim_end_matches(".0"))
 }
 
 /// A count the way Hugging Face shows downloads: 48.2K, 1.3M.
@@ -2493,6 +2541,9 @@ mod tests {
         assert_eq!(compact(48_200), "48.2K");
         assert_eq!(compact(2_000), "2K");
         assert_eq!(compact(1_340_000), "1.3M");
+        assert_eq!(parameters(35e9), "35B");
+        assert_eq!(parameters(1.5e9), "1.5B");
+        assert_eq!(parameters(350e6), "350M");
     }
 
     #[test]

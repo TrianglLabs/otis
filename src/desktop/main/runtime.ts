@@ -1348,6 +1348,14 @@ export class DesktopRuntime {
     })
   }
 
+  discoverHuggingFace() {
+    return this.app.discoverHuggingFace()
+  }
+
+  searchHuggingFace(filter: { query?: string; author?: string }) {
+    return this.app.searchHuggingFace(filter)
+  }
+
   getHuggingFaceModel(repo: string) {
     return this.app.huggingFaceModel(repo)
   }

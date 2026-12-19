@@ -91,7 +91,7 @@ async function until(check: () => boolean, message: string) {
 async function checkLocalServerFields(prefix: "settings" | "onboarding") {
   if (prefix === "settings") {
     const row = Array.from(
-      document.querySelectorAll<HTMLElement>(".settingsProvider-list .settingsRow"),
+      document.querySelectorAll<HTMLElement>(".settingsProvider .settingsRow"),
     ).find((candidate) => candidate.textContent?.includes("oMLX"))
     const button = row?.querySelector("button")
     assert(button, "settings: oMLX row button is missing")
@@ -378,12 +378,13 @@ async function runDesktopUiChecks() {
     "Inference is not the initial settings section",
   )
   assert(
-    element("#settings-panel-providers h2").textContent === "Providers",
+    element("#settings-panel-providers h2").textContent === "Hosted inference",
     "Provider section has no title",
   )
+  // Every hosted provider and local server is listed open, none behind a disclosure.
   const providers = Array.from(document.querySelectorAll<HTMLElement>(".settingsProvider"))
-  assert(providers.length === 2, "Provider settings are incomplete")
-  for (const provider of providers) {
+  assert(providers.length > 6, "Provider settings are incomplete")
+  for (const provider of providers.slice(0, 2)) {
     const button = provider.querySelector("button")
     assert(button, "Provider has no button")
     const bounds = button.getBoundingClientRect()
@@ -434,15 +435,8 @@ async function runDesktopUiChecks() {
   // Back on Inference, the panel is a fresh mount: the local server form opens from its row.
   settingsTabs[0].click()
   await until(
-    () => document.querySelectorAll(".settingsProvider").length === 2,
+    () => document.querySelectorAll(".settingsProvider").length > 6,
     "Inference tab did not come back",
-  )
-  const secondProvider = document.querySelectorAll<HTMLButtonElement>(".settingsProvider button")[1]
-  assert(secondProvider, "Second provider has no button")
-  secondProvider.click()
-  await until(
-    () => !!document.querySelector(".settingsProvider-list"),
-    "Local server settings did not open",
   )
   await checkLocalServerFields("settings")
   await pause()

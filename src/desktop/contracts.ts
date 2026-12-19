@@ -1,5 +1,7 @@
 import type {
+  HubDiscovery,
   HubModelView,
+  HubRepoView,
   LlamaCppStatus,
   RuntimeSummary,
   ServerStatus,
@@ -19,7 +21,6 @@ import type {
   ArtifactReference,
 } from "../artifacts/types.js"
 import type { OtherAgentId } from "../core/context.js"
-import type { HubRepo } from "../inference/huggingface.js"
 import type { LocalThinkingSelection, LocalThinkingState } from "../inference/local-thinking.js"
 import type {
   LocalPickerChoice,
@@ -49,8 +50,10 @@ import type { SkillsSummary } from "../skills/catalog.js"
 import type { AnswerAddress, AnswerLevel } from "../storage/session-events.js"
 
 export type {
+  HubDiscovery,
   HubModelView,
   HubQuant,
+  HubRepoView,
   LlamaCppStatus,
   RuntimeSummary,
   ServerStatus,
@@ -59,7 +62,6 @@ export type {
 export type { PendingPermission, TurnPhase, TurnSpeed } from "../app/conversation.js"
 export type { RecentArtifact } from "../app/global-sessions.js"
 export type { ModelState } from "../app/models.js"
-export type { HubRepo } from "../inference/huggingface.js"
 export type { HostedModel, HostedProvider, ServerProvider } from "../inference/types.js"
 export type {
   AppIcon,
@@ -138,6 +140,7 @@ export const DESKTOP_CHANNELS = {
   setHostedApiKey: "desktop:set-hosted-api-key",
   connectLocalServers: "desktop:connect-local-servers",
   deleteLocalModel: "desktop:delete-local-model",
+  discoverHuggingFace: "desktop:discover-hugging-face",
   searchHuggingFace: "desktop:search-hugging-face",
   getHuggingFaceModel: "desktop:get-hugging-face-model",
   addLocalModel: "desktop:add-local-model",
@@ -633,8 +636,13 @@ export type DesktopApi = {
    * is active.
    */
   deleteLocalModel(id: string): Promise<ModelSelectResult>
-  /** Hugging Face repositories with GGUF files that a query or link names, most downloaded first. */
-  searchHuggingFace(query: string): Promise<HubRepo[]>
+  /** GGUF repositories to start from: recommended for this computer, and trending. */
+  discoverHuggingFace(): Promise<HubDiscovery>
+  /**
+   * GGUF repositories a query or link names, most downloaded first, or a publisher's, trending
+   * first; each roughly sized for this computer.
+   */
+  searchHuggingFace(filter: { query?: string; author?: string }): Promise<HubRepoView[]>
   /** A repository's quantizations, each sized against this machine. */
   getHuggingFaceModel(repo: string): Promise<HubModelView>
   /** Adds a quantization by its `hf.co/` id to the local models; it downloads when selected. */

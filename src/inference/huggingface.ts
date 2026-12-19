@@ -16,8 +16,26 @@ const QUANT = /(?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|T?Q\d_\d|BF16|F16|F32|MXFP4(?:_MO
 /** Projector quantizations by preference: small first, then the common full precisions. */
 const PROJECTOR_PREFERENCE = ["Q8_0", "F16", "BF16", "F32"]
 
-/** A repository the search found. */
-export type HubRepo = { id: string; downloads: number; likes: number }
+/** Where recommendations come from: llama.cpp's own ggml-org, and Unsloth, the busiest converter. */
+export const HUB_PUBLISHERS = ["unsloth", "ggml-org"]
+
+/** A repository a search found, with what Hugging Face reads from its GGUF files. */
+export type HubRepo = {
+  id: string
+  downloads: number
+  likes: number
+  /** Hugging Face's measure of recent attention, which orders the trending list. */
+  trending: number
+  /**
+   * The size its name states (`35B`), else Hugging Face's count from a GGUF file, which may
+   * include a projector or draft layers; absent when neither is known.
+   */
+  parameters?: number
+  contextLength?: number
+  supportsImageInput: boolean
+  /** Whether its chat template takes tools; absent when Hugging Face reports none. */
+  templateTakesTools?: boolean
+}
 
 /**
  * A repository's GGUF quantizations at one commit, each as the model Otis would run, and whether
@@ -36,16 +54,52 @@ export function hubRepo(input: string) {
   return match?.[1]
 }
 
-export async function searchHubModels(query: string, options: HubOptions = {}) {
+/**
+ * GGUF repositories a query or link names, most downloaded first; without one, the most talked
+ * about now. An author narrows either to one publisher.
+ */
+export async function searchHubModels(
+  filter: { query?: string; author?: string; limit?: number },
+  options: HubOptions = {},
+) {
+  const query = filter.query?.trim()
   const params = new URLSearchParams({
-    search: hubRepo(query) ?? query.trim(),
+    ...(query ? { search: hubRepo(query) ?? query } : {}),
+    ...(filter.author ? { author: filter.author } : {}),
     filter: "gguf",
-    sort: "downloads",
+    sort: query ? "downloads" : "trendingScore",
     direction: "-1",
-    limit: "30",
+    limit: String(filter.limit ?? 30),
   })
-  const found = (await (await hub(`/api/models?${params}`, options)).json()) as HubRepo[]
-  return found.map(({ id, downloads, likes }): HubRepo => ({ id, downloads, likes }))
+  for (const field of ["downloads", "likes", "trendingScore", "pipeline_tag", "gguf"])
+    params.append("expand[]", field)
+  const found = (await (await hub(`/api/models?${params}`, options)).json()) as {
+    id: string
+    downloads?: number
+    likes?: number
+    trendingScore?: number
+    pipeline_tag?: string
+    gguf?: { total?: number; context_length?: number; chat_template?: string }
+  }[]
+  return found.map(({ id, gguf, ...repo }): HubRepo => {
+    const named = /(?:^|[-_])(\d+(?:\.\d+)?)([BM])(?=[-_.]|$)/.exec(id.slice(id.indexOf("/") + 1))
+    const counted = gguf?.total && gguf.total >= 1e8 ? gguf.total : undefined
+    return {
+      id,
+      downloads: repo.downloads ?? 0,
+      likes: repo.likes ?? 0,
+      trending: repo.trendingScore ?? 0,
+      parameters: named ? Number(named[1]) * (named[2] === "B" ? 1e9 : 1e6) : counted,
+      contextLength: gguf?.context_length,
+      supportsImageInput: repo.pipeline_tag === "image-text-to-text",
+      templateTakesTools: takesTools(gguf?.chat_template),
+    }
+  })
+}
+
+/** Whether a chat template renders tools; unknown without one. */
+function takesTools(template: string | undefined) {
+  return template === undefined ? undefined : /\btools\b/.test(template)
 }
 
 /**
@@ -115,12 +169,7 @@ export async function hubModel(repo: string, options: HubOptions = {}): Promise<
       ...geometry,
     }
   })
-  const template = info.gguf?.chat_template
-  return {
-    repo: info.id,
-    quants,
-    ...(template === undefined ? {} : { templateTakesTools: /\btools\b/.test(template) }),
-  }
+  return { repo: info.id, quants, templateTakesTools: takesTools(info.gguf?.chat_template) }
 }
 
 async function hub(path: string, options: HubOptions, headers: Record<string, string> = {}) {

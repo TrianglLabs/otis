@@ -640,8 +640,44 @@
  * A catalog's tools sit in one row at the top of its card: the search, the pages, and the
  * show-or-hide-all switch, so nothing floats apart from the list it acts on.
  */
-.settingsModels {
-  margin-top: 10px;
+/*
+ * The providers head the list as the card's own tabs, underlined rather than a second capsule
+ * strip under the page's.
+ */
+.settingsModels-providers {
+  display: flex;
+  gap: 20px;
+  margin: 0 -16px;
+  padding: 0 16px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--hairline);
+  scrollbar-width: none;
+}
+
+.settingsModels-providers > button {
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--text-ui);
+  cursor: pointer;
+  transition:
+    color var(--motion),
+    border-color var(--motion);
+}
+
+.settingsModels-providers > button:hover {
+  color: var(--text);
+}
+
+.settingsModels-providers > button[aria-selected="true"] {
+  border-bottom-color: var(--text);
+  color: var(--text);
+  font-weight: 560;
 }
 
 .settingsModels-tools {
@@ -860,14 +896,6 @@
 }
 
 /* The providers nested under the hosted row, indented like a disclosure's children. */
-.settingsProvider-list {
-  padding: 0 0 4px 16px;
-}
-
-.settingsProvider-list > .settingsProvider + .settingsProvider {
-  border-top: 1px solid var(--hairline);
-}
-
 /* A hosted provider's logo beside its name and connection line. */
 .settingsProvider-name {
   display: flex;
@@ -910,10 +938,6 @@ svg.settingsProvider-mark {
 .settingsProvider-message {
   flex-basis: 100%;
   padding: 0;
-}
-
-.settingsProvider-note {
-  margin: 8px 0 10px;
 }
 
 .settingsProvider-connected {
@@ -963,6 +987,10 @@ svg.settingsProvider-mark {
 
   .themeGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settingsHub-grid {
+    grid-template-columns: 1fr;
   }
 
   .settingsUsage-hero {
@@ -1024,8 +1052,130 @@ svg.settingsProvider-mark {
 }
 
 .settingsSkill-tag.settingsHub-best {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  border-color: var(--accent-line);
   color: var(--accent);
+}
+
+/* Discover: the search, and under it the publishers to browse as quiet pills, like session chips. */
+.settingsHub-search {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settingsHub-publishers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settingsHub-publisher {
+  height: 26px;
+  padding: 0 11px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--text-meta);
+  cursor: pointer;
+  transition:
+    background var(--motion),
+    box-shadow var(--motion),
+    color var(--motion);
+}
+
+.settingsHub-publisher:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.settingsHub-publisher[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+  color: var(--accent-ink);
+}
+
+/* Recommendations as tiles on the settings surface: the maker's mark and the fit over the name
+   and its facts. Hover lays the tint over the surface, as a row's does. */
+.settingsHub-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.settingsHub-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-elev) 60%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-ui);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--motion),
+    border-color var(--motion);
+}
+
+.settingsHub-tile:hover {
+  border-color: var(--border);
+  background-image: linear-gradient(var(--bg-hover), var(--bg-hover));
+}
+
+.settingsHub-tile > .vendorMark {
+  width: 20px;
+  height: 20px;
+  margin-bottom: 4px;
+}
+
+.settingsHub-tile > .settingsRow-detail {
+  flex-wrap: wrap;
+}
+
+.settingsHub-tileName {
+  overflow: hidden;
+  font-weight: 560;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A repository row: the mark, then the name over its facts, then the chevron. */
+.settingsRow.settingsHub-repo {
+  justify-content: flex-start;
+  gap: 12px;
+}
+
+.settingsHub-repo > .settingsRow-label {
+  flex: 1;
+}
+
+/* One that would not fit recedes, still openable to check its smaller files. */
+.settingsHub-repo-large > .vendorMark,
+.settingsHub-repo-large > .settingsRow-label {
+  opacity: 0.5;
+}
+
+.settingsHub-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+}
+
+.settingsHub-heading > .settings-section {
+  padding: 0;
 }
 
 .settingsSkills-actions {

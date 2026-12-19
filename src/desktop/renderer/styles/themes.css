@@ -193,9 +193,10 @@
   --bg: #eae3ce;
   --bg-elev: #ddd3b6;
   --bg-rail: #e4dcc3;
-  /* Warm sand for hover and selection: the text-tinted defaults turn grey on this paper. */
-  --bg-hover: #ddd2b1;
-  --bg-selected: #d0c295;
+  /* Warm sand for hover and selection: the text-tinted defaults turn grey on this paper. Laid over
+     the surface like the defaults, so a row on the raised sheet darkens as one on the page does. */
+  --bg-hover: color-mix(in srgb, #8a6d2f 16%, transparent);
+  --bg-selected: color-mix(in srgb, #8a6d2f 26%, transparent);
   /* A true red for failures; the theme's rose sits too close to its brown accent at dot size. */
   --danger: #b5372b;
   --accent: #8a4b1f;

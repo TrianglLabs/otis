@@ -35,24 +35,45 @@ export type LocalModelFit = {
 }
 
 export function fitLocalModel(model: LocalModelSpec, hardware: HardwareProbe): LocalModelFit {
-  const selectedModel = localModelForHardware(model, hardware)
-  const hostBytes = availableModelMemory(hardware)
-  const gpuBytes = inferenceMemoryBudget(hardware).gpuMemoryBudgetBytes
-  if (gpuBytes === undefined) return fitWithinMemory(selectedModel, hostBytes)
-
-  // Unified memory is one pool the GPU may only partly wire. A dedicated GPU streams its own
-  // layers from the mapped file, so host RAM only has to hold the layers that spill to the CPU.
-  const gpuFit = fitWithinMemory(
-    selectedModel,
-    hardware.unifiedMemory ? Math.min(hostBytes, gpuBytes) : gpuBytes,
-  )
-  if (gpuFit.available) return gpuFit
+  const { resident, hybrid } = memoryPools(hardware)
+  const gpuFit = fitWithinMemory(localModelForHardware(model, hardware), resident)
+  if (gpuFit.available || hybrid === undefined) return gpuFit
 
   // Like llama.cpp's fitter, reduce context to the minimum before spilling layers to the CPU.
   // Manual selection remains available, but this is not a GPU recommendation.
-  const hybridBytes = hardware.unifiedMemory ? hostBytes : gpuBytes + hostBytes
-  const available = gpuFit.memoryRequiredBytes <= hybridBytes
-  return { ...gpuFit, available, memoryAvailableBytes: hybridBytes, requiresCpuOffload: available }
+  const available = gpuFit.memoryRequiredBytes <= hybrid
+  return { ...gpuFit, available, memoryAvailableBytes: hybrid, requiresCpuOffload: available }
+}
+
+/** Q4_K_M's bits a weight: the quantization most GGUF repositories lead with. */
+const TYPICAL_BITS_PER_WEIGHT = 4.85
+
+export type LocalFitEstimate = "fits" | "offload" | "large"
+
+/**
+ * Roughly how a model of `parameters` runs here at a typical 4-bit quantization: resident on the
+ * GPU, partly on the CPU, or not at all. Its context cache and compute buffers take about a sixth
+ * more than its weights at a working context; the repository's files size it exactly.
+ */
+export function estimateLocalFit(parameters: number, hardware: HardwareProbe): LocalFitEstimate {
+  const bytes = ((parameters * TYPICAL_BITS_PER_WEIGHT) / 8) * 1.15 + RUNTIME_FLOOR_BYTES
+  const { resident, hybrid = 0 } = memoryPools(hardware)
+  if (bytes <= resident) return "fits"
+  return bytes <= hybrid ? "offload" : "large"
+}
+
+/**
+ * The memory a model stays resident in, and what it may spill into, which a CPU-only host lacks.
+ * Unified memory is one pool the GPU may only partly wire. A dedicated GPU streams its own layers
+ * from the mapped file, so host RAM only has to hold the layers that spill to the CPU.
+ */
+function memoryPools(hardware: HardwareProbe) {
+  const host = availableModelMemory(hardware)
+  const gpu = inferenceMemoryBudget(hardware).gpuMemoryBudgetBytes
+  if (gpu === undefined) return { resident: host, hybrid: undefined }
+  return hardware.unifiedMemory
+    ? { resident: Math.min(host, gpu), hybrid: host }
+    : { resident: gpu, hybrid: gpu + host }
 }
 
 function fitWithinMemory(model: LocalModelSpec, memoryAvailableBytes: number): LocalModelFit {

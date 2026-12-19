@@ -152,12 +152,13 @@ PowerShell.
   <tr>
     <td valign="middle">
       <b>8. Bring any GGUF from Hugging Face</b><br><br>
-      Search Hugging Face in Settings → Models, or <code>/hub</code> in the terminal. Otis reads each
-      quantization's header before anything downloads, shows the memory it needs at a usable context, marks the
-      best fit, and holds back the ones this computer cannot run. When a model needs a newer llama.cpp, update it
-      in the same place, or go back to the tested build.
+      Discover, in Settings → Models or <code>/hub</code> in the terminal, recommends models that would run on
+      this computer and use tools, shows what is trending, and searches Hugging Face, flagging what would not fit.
+      Open one and Otis reads each quantization's header before anything downloads, shows the memory it needs
+      at a usable context, marks the best fit, and holds back the ones this computer cannot run. When a model needs
+      a newer llama.cpp, update it under Settings → Inference, or go back to the tested version.
     </td>
-    <td><img src="docs/screens/models.png" alt="Settings → Models: a Hugging Face repository's quantizations with their download size and memory need, the best fit marked and the ones too large for this computer held back" width="100%"></td>
+    <td><img src="docs/screens/models.png" alt="Settings → Models → Discover: three models recommended for this computer as tiles, and the models trending on Hugging Face, those too large for it dimmed" width="100%"></td>
   </tr>
   <tr>
     <td valign="middle">
@@ -258,12 +259,13 @@ through an Otis-managed `llama-server` on `127.0.0.1`. For a good experience use
 of unified memory, or Linux or Windows with at least 24 GB of RAM; compatible NVIDIA GPUs use CUDA and other GPUs use
 Vulkan. See [managed local inference](docs/local-inference.md).
 
-**From Hugging Face.** Settings → Models → Local, or `/hub` in the terminal, searches Hugging Face for GGUF
-repositories and sizes every quantization for this computer before anything downloads: the context it would run at
-and the memory it takes, whether it spills onto the CPU, or that it does not fit. Added models are pinned to the
-repository's commit and checksums and appear in the picker beside the curated ones. Otis runs the llama.cpp build it
-was tested with; when a new model needs a newer one, the same page moves to the newest upstream build, verified
-against GitHub's checksum, or back, and can keep llama.cpp up to date on its own.
+**From Hugging Face.** Settings → Models → Discover, or `/hub` in the terminal, recommends GGUF models that would
+run on this computer and use tools, lists what is trending, and searches Hugging Face. A repository that likely would
+not fit says so, and opening one sizes every quantization exactly before anything downloads: the context it
+would run at and the memory it takes, whether it spills onto the CPU, or that it does not fit. Added models are
+pinned to the repository's commit and checksums and appear in the picker beside the curated ones. Otis runs the
+llama.cpp build it was tested with; when a new model needs a newer one, Settings → Inference moves to the newest
+upstream build, verified against GitHub's checksum, or back, and can keep llama.cpp up to date on its own.
 
 **Local servers.** Connect Ollama or LM Studio through [NVIDIA PAIR](docs/nvidia-pair.md), which routes each request
 to an eligible computer in your cluster, an [oMLX](docs/local-servers.md) server on Apple silicon, or
@@ -295,7 +297,7 @@ Ctrl+F in the terminal or its heart on desktop to list it under Favorites on top
 | `/fork` | Branch this session into a new one that continues from here |
 | `/model` | Choose a managed-local, local-server, or hosted model; Ctrl+X twice deletes a local one |
 | `/connect` | Add a hosted provider's API key or connect a local model server |
-| `/hub <search or link>` | Find a GGUF model on Hugging Face, see each quantization's fit, and add one |
+| `/hub [search or link]` | GGUF models recommended for this computer and trending on Hugging Face, or a search; see each quantization's fit and add one |
 | `/queue <prompt>` | Run a follow-up after the current turn instead of steering it |
 | `/copy` | Copy the last answer to the clipboard |
 | `/effort` | Set the local model's thinking effort |
@@ -309,8 +311,8 @@ Ctrl+F in the terminal or its heart on desktop to list it under Favorites on top
 | `/feedback` | Open an email to the developer in your email app, with your Otis version and system filled in |
 | `/exit` | Exit Otis |
 
-The desktop app has the same under Settings → Inference (a switch per model) and Settings → Models (Hugging Face,
-llama.cpp, and a comparison of hosted models by benchmark score and price). Settings → Usage shows token usage by day
+The desktop app has the same under Settings → Inference (providers and llama.cpp) and Settings → Models (a switch
+per model, Hugging Face, and a comparison of hosted models by benchmark score and price). Settings → Usage shows token usage by day
 and model, and messages, tool calls, and skills over the last 7 or 30 days. Settings → General has Send feedback.
 
 | Control | Action |

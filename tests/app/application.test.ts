@@ -8,7 +8,7 @@ import { SESSION_REASONS } from "../../src/app/sessions.js"
 import type { TurnResult, TurnRunnerOptions } from "../../src/app/turn-runner.js"
 import { describeError } from "../../src/inference/errors.js"
 import type { HardwareProbe } from "../../src/inference/hardware.js"
-import type { HubModel } from "../../src/inference/huggingface.js"
+import type { HubModel, HubRepo } from "../../src/inference/huggingface.js"
 import { findLocalModel, type LocalModelSpec } from "../../src/inference/local-catalog.js"
 import { userMessageText } from "../../src/inference/messages.js"
 import type {
@@ -48,11 +48,13 @@ const mocks = vi.hoisted(() => ({
   reachable: vi.fn<() => Promise<boolean>>(async () => true),
   pickerItems: vi.fn<() => Promise<unknown[]>>(async () => []),
   hubModel: vi.fn<(repo: string) => Promise<HubModel>>(),
+  searchHubModels: vi.fn<(filter: { query?: string; author?: string }) => Promise<HubRepo[]>>(),
   hardware: undefined as HardwareProbe | undefined,
 }))
 vi.mock("../../src/inference/huggingface.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/inference/huggingface.js")>()),
   hubModel: mocks.hubModel,
+  searchHubModels: mocks.searchHubModels,
 }))
 // A test that sets `mocks.hardware` sizes models for that computer instead of this one.
 vi.mock("../../src/inference/hardware.js", async (importOriginal) => {
@@ -1771,6 +1773,64 @@ describe("Application model transactions", () => {
       await app.deleteLocalModel("hf.co/unsloth/Ornith-9B-GGUF:Q8_0")
       expect(app.models.added).toEqual([])
       expect((await loadLocalSettings()).addedModels).toBeUndefined()
+    } finally {
+      mocks.hardware = undefined
+      await app.shutdown()
+    }
+  })
+
+  it("recommends GGUF repositories that would run here and take tools, once a model", async () => {
+    mocks.hardware = {
+      platform: "darwin",
+      arch: "arm64",
+      totalMemoryBytes: 36 * 1024 ** 3,
+      gpuMemoryBytes: 27 * 1024 ** 3,
+      gpuCount: 1,
+      backend: "metal",
+      unifiedMemory: true,
+    }
+    const repo = (id: string, billions: number | undefined, trending: number, tools = true) => ({
+      id,
+      downloads: 1,
+      likes: 0,
+      trending,
+      parameters: billions && billions * 1e9,
+      supportsImageInput: false,
+      templateTakesTools: tools,
+    })
+    const published: Record<string, HubRepo[]> = {
+      unsloth: [
+        // The curated catalog holds Ornith 1.5 9B already.
+        repo("unsloth/Ornith-1.5-9B-GGUF", 9, 60),
+        repo("unsloth/Saluki-2-35B-GGUF", 35, 50),
+        repo("unsloth/Big-120B-GGUF", 120, 45),
+        repo("unsloth/Quiet-8B-GGUF", 8, 44, false),
+      ],
+      "ggml-org": [
+        repo("ggml-org/Small-3B-GGUF", 3, 40),
+        repo("ggml-org/Saluki-2-35B-GGUF", 35, 30),
+      ],
+    }
+    const listed = [repo("someone/Roomy-40B-GGUF", 40, 0), repo("someone/Big-120B-GGUF", 120, 0)]
+    mocks.searchHubModels.mockImplementation(async ({ author, query }) => {
+      if (query) return listed
+      if (author) return published[author] ?? []
+      return [repo("unsloth/Saluki-2-35B-GGUF", 35, 50), repo("someone/Mystery-GGUF", undefined, 9)]
+    })
+    const app = await ready("otis-app-discover-")
+    try {
+      const discovery = await app.discoverHuggingFace()
+      expect(discovery.publishers).toEqual(["unsloth", "ggml-org"])
+      // Busiest first: the curated, too large, and toolless ones out, and one Saluki 2 35B.
+      expect(discovery.recommended.map(({ id, fit }) => [id, fit])).toEqual([
+        ["unsloth/Saluki-2-35B-GGUF", "fits"],
+        ["ggml-org/Small-3B-GGUF", "fits"],
+      ])
+      // Trending lists only what it can size.
+      expect(discovery.trending.map(({ id }) => id)).toEqual(["unsloth/Saluki-2-35B-GGUF"])
+
+      const found = await app.searchHuggingFace({ query: "roomy" })
+      expect(found.map(({ fit }) => fit)).toEqual(["offload", "large"])
     } finally {
       mocks.hardware = undefined
       await app.shutdown()

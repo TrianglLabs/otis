@@ -473,7 +473,7 @@ export class LlamaCppRuntime {
             throw new Error(
               `${model.displayName} is a ${architecture} model, which llama.cpp ` +
                 `${llamaRuntimeReleaseTag(runtime.hardware, this.release)} cannot run. ` +
-                "Update llama.cpp in Settings, under Models.",
+                "Update llama.cpp in Settings, under Inference.",
             )
           const { backend } = runtime.hardware
           const next: HardwareBackend | undefined =

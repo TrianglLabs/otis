@@ -192,9 +192,18 @@ tool execution in the Otis runtime instead of enabling llama.cpp's built-in tool
 
 ## Add a model from Hugging Face
 
-Beyond the curated list, any public GGUF repository on Hugging Face can be added: from **Settings → Models → Local**
-in the desktop app, or `/hub <search or link>` in the terminal. Search by name, or paste a repository id or link,
-then open a repository to see each quantization it publishes, sized for this computer before anything downloads:
+Beyond the curated list, any public GGUF repository on Hugging Face can be added: from **Settings → Models →
+Discover** in the desktop app, or `/hub` in the terminal.
+
+With nothing searched, Discover recommends three repositories for this computer and lists what is trending on Hugging
+Face. Recommendations come from what ggml-org (llama.cpp's own) and Unsloth are converting now: one repository per
+model, none the curated list already holds, each likely to run here and with a chat template that
+takes tools. A listed repository that would run only partly on the CPU says so, and one too large for this computer
+is dimmed: an estimate from its parameter count (the size its name states, else Hugging Face's count) at a typical
+4-bit quantization, about a sixth more for the context cache and buffers. The publishers above also filter a search. `/hub` alone shows the same lists;
+`/hub <search or link>` searches.
+
+Open a repository to see each quantization it publishes, sized exactly for this computer before anything downloads:
 
 - the download size, the vision projector included when the repository publishes one;
 - the context the fit allows and the memory it takes there, or that it runs only with some layers on the CPU; or
@@ -217,11 +226,12 @@ When a repository's chat template takes no tools, Otis says so before it is adde
 ## Update llama.cpp
 
 Otis pins and tests one llama.cpp build per release. A model whose architecture that build does not know fails to
-load with a message naming the build; **Settings → Models → Local → llama.cpp** in the desktop app, or the
+load with a message naming the build; **Settings → Inference → llama.cpp** in the desktop app, or the
 **llama.cpp** row in the terminal's `/settings`, moves local models to the newest upstream build for this computer
 and back to the tested one. Builds come from llama.cpp's GitHub releases, newest first, and only archives GitHub
 publishes a SHA-256 digest for are used; the build downloads and verifies before it replaces the running one, and a
-local model being served restarts on it. **Keep llama.cpp up to date**, off by default, checks once per run, when a
+local model being served restarts on it. Settings says whether an update is available rather than naming builds;
+hover its status for the running one. **Update automatically**, off by default, checks once per run, when a
 local model first loads. An Otis release that pins a build past the one chosen goes back to its own.
 
 ## Context and memory estimates
@@ -251,7 +261,7 @@ the active session's context meter and compaction behavior.
 
 When at least one GGUF is cached, delete it from the model catalog: open the catalog from the composer's model chip
 in the desktop app, or press Ctrl+X twice on its row in the terminal's `/model`. An added Hugging Face model can be
-deleted the same way before it downloads, or removed under Settings → Models. Otis only deletes files from its own
+deleted the same way before it downloads, or removed from Settings → Models → Library. Otis only deletes files from its own
 model cache.
 
 - Deleting an inactive model does not interrupt the active server.

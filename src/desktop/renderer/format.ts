@@ -26,6 +26,12 @@ export function formatContextWindow(tokens: number): string {
   return `~${Math.round(tokens / 1_024)}K`
 }
 
+/** A parameter count as model names write it: 35B, 1.5B, 350M. */
+export function formatParameters(count: number): string {
+  if (count >= 1e9) return `${Number((count / 1e9).toFixed(1))}B`
+  return `${Math.round(count / 1e6)}M`
+}
+
 /**
  * US dollars: cents from ten cents up, and two significant digits under, where a token price or
  * a benchmark question's cost runs to fractions of a cent. The choice goes by the value rounded

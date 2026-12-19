@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { DetachedWindowAPI } from "happy-dom"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { HubQuant } from "../../../src/app/application.js"
+import type { HubQuant, HubRepoView } from "../../../src/app/application.js"
 import type { GlobalSessionPickerItem } from "../../../src/app/global-sessions.js"
 import type { TranscriptEntry } from "../../../src/app/transcript.js"
 import type { ModelPickerItem } from "../../../src/inference/picker-catalog.js"
@@ -404,7 +404,8 @@ describe("AppShell settings navigation", () => {
     ])
     expect(tabs[0].getAttribute("aria-selected")).toBe("true")
     expect(screen.getByRole("tabpanel", { name: "Inference" })).toBeTruthy()
-    expect(screen.getByText("Providers")).toBeTruthy()
+    expect(screen.getByRole("heading", { name: "Hosted inference" })).toBeTruthy()
+    expect(screen.getByRole("heading", { name: "Local model servers" })).toBeTruthy()
 
     fireEvent.keyDown(tabs[0], { key: "ArrowDown" })
     expect(screen.getByRole("tabpanel", { name: "Models" })).toBeTruthy()
@@ -727,13 +728,17 @@ describe("AppShell settings navigation", () => {
     })
     await renderApp(api)
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
     await act(async () => {})
 
-    const panel = within(screen.getByRole("tabpanel", { name: "Inference" }))
-    expect(panel.getByText("Models")).toBeTruthy()
+    // The library opens first, beside Discover and Compare.
+    const panel = within(screen.getByRole("tabpanel", { name: "Models" }))
     expect(listModelCatalogs).toHaveBeenCalledOnce()
     // One provider at a time behind a tab strip, local last; the first keyed provider opens.
     expect(panel.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Library",
+      "Discover",
+      "Compare",
       "Fireworks AI",
       "Together AI",
       "Local",
@@ -791,7 +796,7 @@ describe("AppShell settings navigation", () => {
     expect(fireworks.getAllByRole("switch")).toHaveLength(2)
     fireEvent.keyDown(dialog, { key: "Escape" })
     expect(screen.queryByRole("dialog", { name: "Kimi" })).toBeNull()
-    expect(screen.getByRole("tabpanel", { name: "Inference" })).toBeTruthy()
+    expect(screen.getByRole("tabpanel", { name: "Models" })).toBeTruthy()
 
     // A keyed provider without models says so once its tab is chosen; an unkeyed one has no tab.
     fireEvent.click(panel.getByRole("tab", { name: "Together AI" }))
@@ -954,9 +959,28 @@ describe("AppShell settings navigation", () => {
       recommended: false,
       ...fit,
     })
-    const searchHuggingFace = vi.fn(async () => [
-      { id: "unsloth/Ornith-9B-GGUF", downloads: 48_200, likes: 310 },
-    ])
+    const repo = (id: string, fit: HubRepoView["fit"], billions: number): HubRepoView => ({
+      id,
+      downloads: 48_200,
+      likes: 310,
+      trending: 9,
+      parameters: billions * 1e9,
+      contextLength: 262_144,
+      supportsImageInput: true,
+      templateTakesTools: true,
+      fit,
+    })
+    const ornith = repo("unsloth/Ornith-9B-GGUF", "fits", 9)
+    const discoverHuggingFace = vi.fn(async () => ({
+      publishers: ["unsloth", "ggml-org"],
+      recommended: [ornith],
+      trending: [
+        ornith,
+        repo("unsloth/Saluki-40B-GGUF", "offload", 40),
+        repo("unsloth/DeepSeek-V4.1-Flash-GGUF", "large", 748),
+      ],
+    }))
+    const searchHuggingFace = vi.fn(async () => [ornith])
     const getHuggingFaceModel = vi.fn(async (repo: string) => ({
       repo,
       displayName: "Ornith-9B",
@@ -970,31 +994,41 @@ describe("AppShell settings navigation", () => {
       ],
     }))
     const addLocalModel = vi.fn(async () => ({ ok: true as const }))
-    const setLlamaCppBuild = vi.fn(async () => ({ ok: true as const }))
     await renderApp(
-      fakeApi({
-        searchHuggingFace,
-        getHuggingFaceModel,
-        addLocalModel,
-        setLlamaCppBuild,
-        getLlamaCpp: vi.fn(async () => ({
-          build: "b13489",
-          tested: "b13489",
-          latest: "b13518",
-          autoUpdate: false,
-        })),
-      }),
+      fakeApi({ discoverHuggingFace, searchHuggingFace, getHuggingFaceModel, addLocalModel }),
     )
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
     fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
+    fireEvent.click(screen.getByRole("tab", { name: "Discover" }))
     const page = within(screen.getByRole("tabpanel", { name: "Models" }))
-    expect(await page.findByText("b13489, tested with this version of Otis")).toBeTruthy()
 
+    // With nothing searched: the recommendation as a tile, and trending. A fit goes unsaid; a
+    // model that would spill to the CPU says so, and one too large recedes.
+    expect(await page.findByText("Recommended for this computer")).toBeTruthy()
+    const tile = document.querySelector(".settingsHub-tile")
+    expect(tile?.textContent).toContain("Ornith-9B")
+    expect(tile?.textContent).toContain("9B·256K·Vision")
+    const trending = [...document.querySelectorAll(".settingsHub-repo")]
+    expect(trending[0].textContent).toMatch(/unsloth·9B·256K·Vision·48K downloads$/)
+    expect(trending[1].textContent).toMatch(/48K downloads·Runs partly on the CPU$/)
+    expect(trending[2].textContent).toMatch(/48K downloads·Too large for this computer$/)
+    expect(trending.map((row) => row.classList.contains("settingsHub-repo-large"))).toEqual([
+      false,
+      false,
+      true,
+    ])
+
+    // A publisher narrows the list; text searches within it.
+    fireEvent.click(page.getByRole("button", { name: "ggml-org" }))
+    await waitFor(() => expect(searchHuggingFace).toHaveBeenCalledWith({ author: "ggml-org" }))
+    expect(page.getByRole("button", { name: "ggml-org" }).getAttribute("aria-pressed")).toBe("true")
     fireEvent.change(page.getByRole("textbox", { name: "Search Hugging Face or paste a link" }), {
       target: { value: "ornith" },
     })
-    fireEvent.click(await page.findByRole("button", { name: /unsloth\/Ornith-9B-GGUF/ }))
-    expect(searchHuggingFace).toHaveBeenCalledWith("ornith")
+    await waitFor(() =>
+      expect(searchHuggingFace).toHaveBeenCalledWith({ query: "ornith", author: "ggml-org" }),
+    )
+    fireEvent.click(await page.findByRole("button", { name: /Ornith-9B/ }))
     expect(getHuggingFaceModel).toHaveBeenCalledWith("unsloth/Ornith-9B-GGUF")
     expect(await page.findByText(/runs at 128K context in 9 GB/)).toBeTruthy()
     expect(page.getByText(/runs at 32K context in 14 GB, partly on the CPU/)).toBeTruthy()
@@ -1010,9 +1044,80 @@ describe("AppShell settings navigation", () => {
       expect(addLocalModel).toHaveBeenCalledWith("hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M"),
     )
     expect(await page.findByRole("button", { name: "Added" })).toBeTruthy()
+  })
 
-    fireEvent.click(page.getByRole("button", { name: "Update to b13518" }))
+  it("moves llama.cpp to a newer build from Inference", async () => {
+    const setLlamaCppBuild = vi.fn(async () => ({ ok: true as const }))
+    const getLlamaCpp = vi.fn(async () => ({
+      build: "b13489",
+      tested: "b13489",
+      latest: "b13518",
+      autoUpdate: false,
+    }))
+    await renderApp(fakeApi({ getLlamaCpp, setLlamaCppBuild }))
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    const panel = await screen.findByRole("tabpanel", { name: "Inference" })
+    const page = within(panel)
+    expect(await page.findByText("Update available")).toBeTruthy()
+    expect(page.getByText("Tested with this version of Otis")).toBeTruthy()
+    // Build tags are not something to read; only a hover reveals the running one.
+    expect(panel.textContent).not.toMatch(/b13\d+/)
+    expect(page.getByText("Update available").getAttribute("title")).toBe("b13489")
+    fireEvent.click(page.getByRole("button", { name: "Update" }))
     await waitFor(() => expect(setLlamaCppBuild).toHaveBeenCalledWith("latest"))
+  })
+
+  it("offers the tested llama.cpp back once on a newer one", async () => {
+    const setLlamaCppBuild = vi.fn(async () => ({ ok: true as const }))
+    const getLlamaCpp = vi.fn(async () => ({
+      build: "b13518",
+      tested: "b13489",
+      latest: "b13518",
+      autoUpdate: true,
+    }))
+    await renderApp(fakeApi({ getLlamaCpp, setLlamaCppBuild }))
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    const page = within(await screen.findByRole("tabpanel", { name: "Inference" }))
+    expect(await page.findByText("Up to date")).toBeTruthy()
+    expect(page.getByText("Newer than the version Otis was tested with")).toBeTruthy()
+    expect(page.queryByRole("button", { name: "Update" })).toBeNull()
+    fireEvent.click(page.getByRole("button", { name: "Use tested version" }))
+    await waitFor(() => expect(setLlamaCppBuild).toHaveBeenCalledWith("tested"))
+  })
+
+  it("marks a model added from Hugging Face in the library and removes it", async () => {
+    const added = {
+      kind: "model" as const,
+      provider: "local" as const,
+      id: "hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M",
+      displayName: "Ornith-9B",
+      contextLength: 65_536,
+      supportsImageInput: true,
+      available: true,
+      recommended: false,
+      availabilityLabel: "Est. 64K · Q4_K_M · 9 GB",
+      quant: "Q4_K_M",
+      memoryBytes: 9 * 1024 ** 3,
+      hasDownloadedPacking: false,
+      cpuOffload: false,
+      downloaded: false,
+      added: true,
+      active: false,
+    }
+    const listModelCatalogs = vi
+      .fn()
+      .mockResolvedValueOnce({ local: [added] })
+      .mockResolvedValue({ local: [] })
+    const deleteLocalModel = vi.fn(async () => ({ ok: true as const }))
+    await renderApp(fakeApi({ listModelCatalogs, deleteLocalModel }))
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
+    const page = within(screen.getByRole("tabpanel", { name: "Models" }))
+    fireEvent.click(await page.findByRole("tab", { name: "Local" }))
+    expect(await page.findByText("Hugging Face")).toBeTruthy()
+    fireEvent.click(page.getByRole("button", { name: "Remove Ornith-9B" }))
+    await waitFor(() => expect(deleteLocalModel).toHaveBeenCalledWith(added.id))
+    await waitFor(() => expect(page.queryByText("Ornith-9B")).toBeNull())
   })
 
   it("searches, groups, pages, and bulk-toggles a long hosted catalog", async () => {
@@ -1050,8 +1155,9 @@ describe("AppShell settings navigation", () => {
     })
     await renderApp(api)
     fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    fireEvent.click(await screen.findByRole("tab", { name: "Models" }))
     await act(async () => {})
-    const panel = within(screen.getByRole("tabpanel", { name: "Inference" }))
+    const panel = within(screen.getByRole("tabpanel", { name: "Models" }))
     const list = within(await panel.findByRole("tabpanel", { name: "OpenRouter" }))
 
     // Newest first under the vendor's heading, named without it, twenty to a page.
