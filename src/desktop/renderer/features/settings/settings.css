@@ -641,49 +641,46 @@
  * show-or-hide-all switch, so nothing floats apart from the list it acts on.
  */
 /*
- * The providers head the list as the card's own tabs, underlined rather than a second capsule
- * strip under the page's.
+ * The providers head the list as the card's own tabs, set like the workspace rail's rather than
+ * a second capsule strip under the page's: no track, the chosen one raised, each inset from the
+ * card's corner with a concentric radius.
  */
 .settingsModels-providers {
+  --provider-inset: 8px;
   display: flex;
-  gap: 20px;
-  margin: 0 -16px;
-  padding: 0 16px;
+  gap: 4px;
+  margin: 0 calc(var(--provider-inset) - 16px);
+  padding-top: var(--provider-inset);
   overflow-x: auto;
-  /* Drawn inside, so the scrolling strip does not clip the chosen bar laid over it. */
-  box-shadow: inset 0 -1px 0 var(--hairline);
   scrollbar-width: none;
 }
 
 .settingsModels-providers > button {
-  position: relative;
   flex-shrink: 0;
-  height: 40px;
-  padding: 0;
+  height: 26px;
+  padding: 0 10px;
   border: none;
-  border-radius: 0;
-  background: none;
+  border-radius: calc(var(--radius-lg) - var(--provider-inset));
+  background: transparent;
   color: var(--text-dim);
   font: inherit;
   font-size: var(--text-ui);
+  white-space: nowrap;
   cursor: pointer;
-  transition: color var(--motion);
+  transition:
+    background var(--motion),
+    color var(--motion);
 }
 
-.settingsModels-providers > button:hover,
-.settingsModels-providers > button[aria-selected="true"] {
+.settingsModels-providers > button:hover {
+  background: var(--bg-hover);
   color: var(--text);
 }
 
-/* The chosen provider's bar: straight, and laid over the divider rather than above it. */
-.settingsModels-providers > button[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 2px;
-  background: var(--text);
+.settingsModels-providers > button[aria-selected="true"] {
+  background: var(--bg-control);
+  box-shadow: var(--shadow-control);
+  color: var(--text);
 }
 
 .settingsModels-tools {
