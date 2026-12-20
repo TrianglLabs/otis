@@ -63,6 +63,7 @@
   background: transparent;
   font-family: var(--font-ui);
   font-size: var(--text-meta);
+  font-weight: 500;
   color: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
