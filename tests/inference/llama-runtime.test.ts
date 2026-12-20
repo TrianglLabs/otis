@@ -28,7 +28,11 @@ import {
   localModelFiles,
 } from "../../src/inference/local-catalog.js"
 import { LlamaCppClient } from "../../src/inference/local-client.js"
-import { fitLocalModel } from "../../src/inference/local-fit.js"
+import {
+  fitLocalModel,
+  formatMemoryLabel,
+  memoryRequiredFor,
+} from "../../src/inference/local-fit.js"
 
 type LlamaCppRuntimeOptions = NonNullable<ConstructorParameters<typeof LlamaCppRuntime>[0]>
 
@@ -1591,6 +1595,42 @@ describe("CUDA runtime bundles", () => {
     await runtime.ensureServing(setup.model, setup.fit, setup.hardware)
     expect(childEnv?.LD_LIBRARY_PATH).toBe(setup.cudaDir)
     await runtime.stop()
+  })
+
+  it("refuses a model planned for the GPU when other programs leave too little of it free", async () => {
+    const setup = await cudaRuntimeSetup()
+    expect(setup.fit.requiresCpuOffload).toBe(false)
+    const runtime = new LlamaCppRuntime({
+      ...setup.options,
+      // Another Otis's server holds the card, as llama.cpp measures it.
+      listDevices: async () =>
+        "Available devices:\n  CUDA0: NVIDIA GeForce RTX 5090 (32162 MiB, 122 MiB free)\n",
+    })
+    const needed = memoryRequiredFor(setup.model, 65_536) + 1024 ** 3
+    await expect(runtime.ensureServing(setup.model, setup.fit, setup.hardware)).rejects.toThrow(
+      `${setup.model.displayName} needs ${formatMemoryLabel(needed)} of GPU memory, and other ` +
+        "programs leave 0.1 GB free. Close them and try again.",
+    )
+    // Refused before the server starts, so nothing spills into host memory.
+    expect(setup.commands).toEqual([])
+  })
+
+  it("starts a model planned to spill, or on shared memory, whatever the devices have free", async () => {
+    const setup = await cudaRuntimeSetup()
+    const crowded = async () =>
+      "Available devices:\n  CUDA0: NVIDIA GB10 (32162 MiB, 122 MiB free)\n"
+    for (const [machine, spills] of [
+      [{ ...setup.hardware, gpuMemoryBytes: 2 * 1024 ** 3 }, true],
+      [{ ...setup.hardware, unifiedMemory: true }, false],
+    ] as const) {
+      const fit = fitLocalModel(catalogModel(), machine)
+      expect(fit).toMatchObject({ available: true, requiresCpuOffload: spills })
+      const runtime = new LlamaCppRuntime({ ...setup.options, listDevices: crowded })
+      await expect(runtime.ensureServing(fit.model, fit, machine)).resolves.toMatchObject({
+        model: fit.model.id,
+      })
+      await runtime.stop()
+    }
   })
 
   it("keeps the verified CUDA archive when its companion download fails, then reuses it", async () => {
