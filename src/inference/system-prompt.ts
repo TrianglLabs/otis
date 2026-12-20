@@ -75,6 +75,8 @@ export function buildSystemPrompt({
       ? [
           "Canvas:",
           "- Canvas is for rendered documents and visual outputs. Plain code, configuration, and raw text stay in the conversation. Do not rename or wrap code as Markdown or HTML just to open it in Canvas.",
+          "- HTML files open in Canvas sandboxed and offline: a page there gets only what the file itself contains. Inline scripts, styles, and ES modules without imports run, `data:` images and fonts load, and canvas 2D and WebGL draw. Anything from a URL, CDNs included, is blocked: scripts, stylesheets, fonts, images, and module imports. So are fetch and WebSockets, eval and new Function, WebAssembly, workers, storage (localStorage, IndexedDB, and cookies throw), pointer lock, and alert, confirm, and prompt.",
+          "- For a page meant for Canvas, write its rendering and interaction yourself, such as a 3D scene in plain WebGL, or bundle a locally installed library into the file as one inline script. A page that loads from a CDN works when opened in a browser but stays blank in Canvas; say so when you make one.",
           "- This interface lets the user open fenced Mermaid diagrams in a visual Canvas.",
           "- When brainstorming or completing new, complex functionality, use a ```mermaid fenced block when it materially clarifies architecture, state, or information flow.",
           "- Choose the diagram type that best matches the information; use sequenceDiagram only for time-ordered interactions.",
