@@ -6,7 +6,6 @@ import {
   importHistory,
   initializeDevProfile,
   resolveDevData,
-  shouldInitializeDevProfile,
 } from "../../../src/desktop/main/dev-data.js"
 import { loadLocalSettings, saveHostedApiKey } from "../../../src/local/settings.js"
 
@@ -20,6 +19,7 @@ const defaults = {
   appData: resolve("test-app-data"),
   otisDevUserData: undefined,
   otisHome: undefined,
+  demo: false,
 }
 
 describe("development profile import", () => {
@@ -64,10 +64,14 @@ describe("development profile import", () => {
   })
 
   it("only imports into the default development profile", () => {
-    expect(shouldInitializeDevProfile({})).toBe(true)
-    expect(shouldInitializeDevProfile({ otisHome: "  ", otisDevUserData: "  " })).toBe(true)
-    expect(shouldInitializeDevProfile({ otisHome: "/tmp/test" })).toBe(false)
-    expect(shouldInitializeDevProfile({ otisDevUserData: "/tmp/test" })).toBe(false)
+    const imports = (env: Partial<Parameters<typeof resolveDevData>[0]>) =>
+      resolveDevData({ ...defaults, ...env })?.importInstalled
+    expect(imports({})).toBe(true)
+    expect(imports({ otisHome: "  ", otisDevUserData: "  " })).toBe(true)
+    expect(imports({ otisHome: "/tmp/test" })).toBe(false)
+    expect(imports({ otisDevUserData: "/tmp/test" })).toBe(false)
+    // The demo never inherits a saved model to start beside the installed app.
+    expect(imports({ demo: true })).toBe(false)
   })
 
   it("imports setup and history once without restoring deliberately removed settings", async () => {
@@ -164,17 +168,29 @@ describe("resolveDevData", () => {
     "  ",
   ])("uses a persistent separate profile when the override is %s", (otisDevUserData) => {
     const path = join(defaults.appData, "otis-dev")
-    expect(resolveDevData({ ...defaults, otisDevUserData })).toEqual({
+    expect(resolveDevData({ ...defaults, otisDevUserData })).toMatchObject({
       userData: path,
       otisHome: path,
     })
   })
 
   it("sandboxes userData and defaults the Otis data root to the same directory", () => {
-    expect(resolveDevData({ ...defaults, otisDevUserData: "/tmp/otis-dev" })).toEqual({
+    expect(resolveDevData({ ...defaults, otisDevUserData: "/tmp/otis-dev" })).toMatchObject({
       userData: resolve("/tmp/otis-dev"),
       otisHome: resolve("/tmp/otis-dev"),
     })
+  })
+
+  it("gives the demo's runtime a profile of its own, beside development's", () => {
+    expect(resolveDevData({ ...defaults, demo: true })).toMatchObject({
+      userData: join(defaults.appData, "otis-dev"),
+      otisHome: join(defaults.appData, "otis-demo"),
+    })
+    expect(resolveDevData({ ...defaults, demo: true, otisHome: "/tmp/demo-home" })).toMatchObject({
+      userData: join(defaults.appData, "otis-dev"),
+      otisHome: resolve("/tmp/demo-home"),
+    })
+    expect(resolveDevData({ ...defaults, packaged: true, demo: true })).toBeUndefined()
   })
 
   it("keeps an explicit OTIS_HOME so a sandbox can be shaped differently", () => {
@@ -184,7 +200,7 @@ describe("resolveDevData", () => {
         otisDevUserData: "/tmp/otis-dev",
         otisHome: resolve("/tmp/otis-dev-home"),
       }),
-    ).toEqual({
+    ).toMatchObject({
       userData: resolve("/tmp/otis-dev"),
       otisHome: resolve("/tmp/otis-dev-home"),
     })
@@ -193,21 +209,21 @@ describe("resolveDevData", () => {
   it("treats a blank OTIS_HOME as unset and falls back to the sandbox", () => {
     expect(
       resolveDevData({ ...defaults, otisDevUserData: "/tmp/otis-dev", otisHome: "   " }),
-    ).toEqual({
+    ).toMatchObject({
       userData: resolve("/tmp/otis-dev"),
       otisHome: resolve("/tmp/otis-dev"),
     })
   })
 
   it("trims the sandbox path so stray whitespace can't fork the isolation", () => {
-    expect(resolveDevData({ ...defaults, otisDevUserData: "  /tmp/otis-dev  " })).toEqual({
+    expect(resolveDevData({ ...defaults, otisDevUserData: "  /tmp/otis-dev  " })).toMatchObject({
       userData: resolve("/tmp/otis-dev"),
       otisHome: resolve("/tmp/otis-dev"),
     })
   })
 
   it("honors an explicit Otis home independently of the default Electron profile", () => {
-    expect(resolveDevData({ ...defaults, otisHome: resolve("/tmp/otis-dev-home") })).toEqual({
+    expect(resolveDevData({ ...defaults, otisHome: resolve("/tmp/otis-dev-home") })).toMatchObject({
       userData: join(defaults.appData, "otis-dev"),
       otisHome: resolve("/tmp/otis-dev-home"),
     })
@@ -216,7 +232,7 @@ describe("resolveDevData", () => {
   it("resolves relative overrides to absolute paths for Electron", () => {
     expect(
       resolveDevData({ ...defaults, otisDevUserData: "./test-profile", otisHome: "./test-home" }),
-    ).toEqual({
+    ).toMatchObject({
       userData: resolve("test-profile"),
       otisHome: resolve("test-home"),
     })

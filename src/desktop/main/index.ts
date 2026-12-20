@@ -14,7 +14,7 @@ import { DESKTOP_CHANNELS, type DesktopEvent, type DesktopSnapshot } from "../co
 import type { SessionNotice } from "../wire.js"
 import { type DesktopBackend, localBackend } from "./api.js"
 import { appIconSupported, createAppIcon } from "./app-icon.js"
-import { initializeDevProfile, resolveDevData, shouldInitializeDevProfile } from "./dev-data.js"
+import { initializeDevProfile, resolveDevData } from "./dev-data.js"
 import { registerDesktopIpc } from "./ipc.js"
 import { guardFrameNavigation, handleRendererFailure, sendToRenderer } from "./renderer.js"
 import { DesktopRuntime } from "./runtime.js"
@@ -93,22 +93,18 @@ const devData = resolveDevData({
   appData: app.getPath("appData"),
   otisDevUserData: process.env.OTIS_DEV_USER_DATA,
   otisHome: process.env.OTIS_HOME,
+  demo: Boolean(process.env.OTIS_DEMO?.trim()),
 })
 // Capture the installed profile before redirecting OTIS_HOME to development.
-const installedProfile =
-  devData &&
-  shouldInitializeDevProfile({
-    otisDevUserData: process.env.OTIS_DEV_USER_DATA,
-    otisHome: process.env.OTIS_HOME,
-  })
-    ? {
-        sourceConfigDirectory: localConfigDirectory(),
-        sourceDataDirectory: localDataDirectory(),
-        otisHome: devData.otisHome,
-        // `bun run dev:desktop:refresh` brings the installed profile's newer history across.
-        refresh: process.env.OTIS_DEV_REFRESH === "1",
-      }
-    : undefined
+const installedProfile = devData?.importInstalled
+  ? {
+      sourceConfigDirectory: localConfigDirectory(),
+      sourceDataDirectory: localDataDirectory(),
+      otisHome: devData.otisHome,
+      // `bun run dev:desktop:refresh` brings the installed profile's newer history across.
+      refresh: process.env.OTIS_DEV_REFRESH === "1",
+    }
+  : undefined
 if (devData) {
   mkdirSync(devData.userData, { recursive: true, mode: 0o700 })
   app.setPath("userData", devData.userData)

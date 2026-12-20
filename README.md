@@ -396,7 +396,8 @@ Desktop development uses a separate `otis-dev` profile that imports your install
 independent. The import only reads the installed profile. A refresh copies history the dev profile lacks and extends
 copies that are still untouched earlier versions of the installed ones, so sessions continued in development are
 kept; it never deletes anything. `OTIS_DEV_USER_DATA` overrides the profile location and `OTIS_HOME` overrides Otis's
-data location; either starts the profile empty, without importing. Read [CONTRIBUTING.md](CONTRIBUTING.md) for source
+data location; either starts the profile empty, without importing. The demo's runtime keeps an empty `otis-demo`
+profile, so it never loads a model, runs routines, or serves beside the installed app. Read [CONTRIBUTING.md](CONTRIBUTING.md) for source
 boundaries, testing guidance, and the verification checklist.
 
 ## License
