@@ -28,6 +28,7 @@ import {
   localModelFiles,
   localModelPackings,
   localModelWeightBytes,
+  RETIRED_LOCAL_MODELS,
 } from "./local-catalog.js"
 
 const DOWNLOAD_LOCK_POLL_MS = 250
@@ -103,21 +104,14 @@ async function downloadedLocalPacking(model: LocalModelSpec, dataDirectory?: str
   return undefined
 }
 
-/** Files of models the catalog no longer offers, so nothing else would ever list or delete them. */
-const RETIRED_GGUF_FILES = [
-  // Bonsai 2 27B, retired with Prism's llama.cpp fork in v0.3.3.
-  "Ternary-Bonsai-2-27B-PTQ1_0.gguf",
-  "Ternary-Bonsai-2-27B-PQ2_0.gguf",
-  "Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf",
-  // gpt-oss 20B, outclassed at its size and retired in v0.3.8.
-  "gpt-oss-20b-MXFP4.gguf",
-]
-
-/** Deletes retired models' weights, with their manifests and partial downloads. */
+/**
+ * Deletes retired models' weights, with their manifests and partial downloads: nothing else would
+ * ever list or delete them.
+ */
 export async function removeRetiredLocalModels(dataDirectory?: string) {
   const root = modelCacheRoot(dataDirectory)
   await Promise.all(
-    RETIRED_GGUF_FILES.flatMap((name) => {
+    RETIRED_LOCAL_MODELS.flatMap(({ files }) => files).flatMap((name) => {
       const dest = join(root, name)
       return [dest, manifestPath(dest), partialPath(dest)].map((path) => rm(path, { force: true }))
     }),

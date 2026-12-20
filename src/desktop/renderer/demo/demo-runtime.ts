@@ -885,6 +885,7 @@ function demoRepo(
     contextLength,
     supportsImageInput: vision,
     templateTakesTools: true,
+    use: "general",
     fit,
   }
 }

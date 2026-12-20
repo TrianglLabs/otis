@@ -16,7 +16,10 @@ describe("local model catalog", () => {
     const model = {
       ...flash,
       lazyBytes: 1_000,
-      packings: [{ ...flash.packings[0], lazyBytes: 250 }, flash.packings[1]] as const,
+      packings: [
+        { ...flash.packings[0], lazyBytes: 250 },
+        { ...flash.packings[1], lazyBytes: undefined },
+      ] as const,
     }
     expect(localModelPackings(model).map((packing) => packing.lazyBytes)).toEqual([250, undefined])
   })

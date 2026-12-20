@@ -45,21 +45,27 @@ export function fitLocalModel(model: LocalModelSpec, hardware: HardwareProbe): L
   return { ...gpuFit, available, memoryAvailableBytes: hybrid, requiresCpuOffload: available }
 }
 
-/** Q4_K_M's bits a weight: the quantization most GGUF repositories lead with. */
+/**
+ * Bits a weight of the 4-bit quantizations GGUF repositories publish: Q4_K_M's, which most lead
+ * with, and the smallest common one's, IQ4_XS's or MXFP4's.
+ */
 const TYPICAL_BITS_PER_WEIGHT = 4.85
+const SMALL_BITS_PER_WEIGHT = 4.25
 
 export type LocalFitEstimate = "fits" | "offload" | "large"
 
 /**
- * Roughly how a model of `parameters` runs here at a typical 4-bit quantization: resident on the
- * GPU, partly on the CPU, or not at all. Its context cache and compute buffers take about 15%
- * more than its weights at a working context; the repository's files size it exactly.
+ * Roughly how a model of `parameters` runs here at 4 bits: resident on the GPU at the typical
+ * quantization, which recommendations rely on; else partly on the CPU at the smallest one, which
+ * only keeps it from being dismissed as too large; else not at all. Its context cache and compute
+ * buffers take about 15% more than its weights at a working context; the repository's files size
+ * it exactly.
  */
 export function estimateLocalFit(parameters: number, hardware: HardwareProbe): LocalFitEstimate {
-  const bytes = ((parameters * TYPICAL_BITS_PER_WEIGHT) / 8) * 1.15 + RUNTIME_FLOOR_BYTES
+  const bytes = (bits: number) => ((parameters * bits) / 8) * 1.15 + RUNTIME_FLOOR_BYTES
   const { resident, hybrid = 0 } = memoryPools(hardware)
-  if (bytes <= resident) return "fits"
-  return bytes <= hybrid ? "offload" : "large"
+  if (bytes(TYPICAL_BITS_PER_WEIGHT) <= resident) return "fits"
+  return bytes(SMALL_BITS_PER_WEIGHT) <= hybrid ? "offload" : "large"
 }
 
 /**

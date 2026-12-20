@@ -353,11 +353,14 @@ requested packing, repository revision, and file identities. After device valida
 failure, the managed runtime resolves packing and fit against the actual backend before ensuring its verified weights.
 The picker shows the hardware-preferred packing; a saved model identity is resolved again for the current hardware.
 Cache discovery recognizes any packing, and deleting the model removes all of them. Weights of models the catalog no
-longer offers (Bonsai 2 27B, gpt-oss 20B) are deleted once at startup, since nothing else would list them.
+longer offers (Bonsai 2 27B, gpt-oss 20B) are deleted once at startup, since nothing else would list them, and
+Discover does not recommend them again.
 
 Recommendations use curated preference orders with fit-based fallback, not fixed RAM tiers. Each candidate resolves
 its backend-compatible packing and must pass the same fit used by the picker. The full footprint is the selected GGUF
-weights, less any tensor llama.cpp's default `--lazy-mode auto` leaves on disk (Qwen4's 11.5 GB n-gram table), plus
+weights, less any tensor llama.cpp's default `--lazy-mode auto` leaves on disk (the n-gram tables of Qwen4, 11.5 GB,
+and Qwen3.8 Flash Next, 28.8 GB) except on integrated graphics other than Apple's, where llama.cpp disables mmap
+and the table is resident, plus
 the model-specific KV cache at the estimated context (sliding-window layers hold their window plus one
 micro-batch, padded to 256 cells) and the runtime buffers above. With a known GPU
 budget (VRAM, or a unified-memory working set, after 1 GiB per GPU, not once for combined memory), the GPU order

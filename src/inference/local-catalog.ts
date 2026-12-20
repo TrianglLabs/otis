@@ -111,6 +111,8 @@ const FLASH_NEXT_IQ3: LocalModelPacking = {
       size: 32_382_955_968,
     },
   ],
+  // The 27B n-gram table, per_layer_token_embd, as the GGUF's tensor table sizes it.
+  lazyBytes: 28_800_138_240,
 }
 
 /**
@@ -260,6 +262,7 @@ export const LOCAL_MODELS: readonly LocalModelSpec[] = [
     ggufRepo: "unsloth/Qwen3.8-Flash-Next-GGUF",
     ggufRevision: "c8b5954a88c2775c546b92593eda40ea041d3176",
     ggufFiles: FLASH_NEXT_IQ3.ggufFiles,
+    lazyBytes: FLASH_NEXT_IQ3.lazyBytes,
     // Qwen's ggml-org conversion publishes the projector at Q8; both packings use it.
     mmproj: {
       ggufRepo: "ggml-org/Qwen3.8-Flash-Next-GGUF",
@@ -272,11 +275,12 @@ export const LOCAL_MODELS: readonly LocalModelSpec[] = [
     packings: [
       {
         ...FLASH_NEXT_IQ3,
-        // Q8 needs about 156 GiB of working set: a 256 GiB Mac has it, a 192 GiB one does not.
+        // Q8 keeps about 128 GiB resident at 64K, its n-gram table on disk: a 192 GiB Mac or
+        // 144 GiB of GPUs holds it, 128 GiB does not.
         useWhen: {
-          maximumDedicatedGpuMemoryBytes: 192 * GIBIBYTE,
-          maximumSystemMemoryBytes: 192 * GIBIBYTE,
-          maximumUnifiedMemoryBytes: 192 * GIBIBYTE,
+          maximumDedicatedGpuMemoryBytes: 128 * GIBIBYTE,
+          maximumSystemMemoryBytes: 128 * GIBIBYTE,
+          maximumUnifiedMemoryBytes: 128 * GIBIBYTE,
         },
       },
       {
@@ -295,6 +299,8 @@ export const LOCAL_MODELS: readonly LocalModelSpec[] = [
             size: 162_613_881_344,
           },
         ],
+        // The same table at the same precision as the IQ3 packing's.
+        lazyBytes: FLASH_NEXT_IQ3.lazyBytes,
       },
     ],
     nativeContextLength: 262_144,
@@ -611,9 +617,8 @@ export function localModelForHardware(
   hardware: HardwareProbe,
 ): LocalModelSpec {
   const { packings } = model
-  if (!packings) return model
   const packing =
-    packings.find(({ useWhen: rule }) => {
+    packings?.find(({ useWhen: rule }) => {
       if (!rule) return true
       const [limit, memory] = hardware.unifiedMemory
         ? [rule.maximumUnifiedMemoryBytes, hardware.totalMemoryBytes]
@@ -621,8 +626,14 @@ export function localModelForHardware(
           ? [rule.maximumDedicatedGpuMemoryBytes, hardware.gpuMemoryBytes]
           : [rule.maximumSystemMemoryBytes, hardware.totalMemoryBytes]
       return limit !== undefined && memory <= limit
-    }) ?? packings[packings.length - 1]
-  return packed(model, packing)
+    }) ?? packings?.at(-1)
+  const spec = packing ? packed(model, packing) : model
+  // llama.cpp reads a table on demand only through mmap, which it turns off when a device cannot
+  // map files: integrated graphics other than Apple's, as ggml-vulkan and ggml-cuda report them.
+  // There the whole table is resident.
+  if (!hardware.unifiedMemory || hardware.platform === "darwin") return spec
+  const { lazyBytes: _lazyBytes, ...resident } = spec
+  return resident
 }
 
 export function localModelPackings(model: LocalModelSpec): readonly LocalModelSpec[] {
@@ -640,6 +651,24 @@ function packed(model: LocalModelSpec, packing: LocalModelPacking): LocalModelSp
     ggufRevision: packing.ggufRevision ?? model.ggufRevision,
   }
 }
+
+/**
+ * Models the catalog no longer offers: their files are deleted once, and Discover does not
+ * recommend them again.
+ */
+export const RETIRED_LOCAL_MODELS = [
+  // Bonsai 2 27B, retired with Prism's llama.cpp fork in v0.3.3.
+  {
+    sourceModel: "prism-ml/Ternary-Bonsai-2-27B-gguf",
+    files: [
+      "Ternary-Bonsai-2-27B-PTQ1_0.gguf",
+      "Ternary-Bonsai-2-27B-PQ2_0.gguf",
+      "Ternary-Bonsai-2-27B-mmproj-Q8_0.gguf",
+    ],
+  },
+  // gpt-oss 20B, outclassed at its size and retired in v0.3.8.
+  { sourceModel: "openai/gpt-oss-20b", files: ["gpt-oss-20b-MXFP4.gguf"] },
+]
 
 /**
  * How an added model's id starts, as llama.cpp and Ollama name Hugging Face GGUFs:
