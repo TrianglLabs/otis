@@ -1897,7 +1897,7 @@ describe("Application model transactions", () => {
     }
   })
 
-  it("recommends GGUF repositories that would run here and take tools, once a model", async () => {
+  it("lists the official publishers' chat models and recommends general ones that run here", async () => {
     mocks.hardware = {
       platform: "darwin",
       arch: "arm64",
@@ -1907,46 +1907,108 @@ describe("Application model transactions", () => {
       backend: "metal",
       unifiedMemory: true,
     }
-    const repo = (id: string, billions: number | undefined, trending: number, tools = true) => ({
+    const repo = (
+      id: string,
+      billions: number | undefined,
+      trending: number,
+      // A null window is one Hugging Face does not report.
+      options: {
+        tools?: boolean
+        contextLength?: number | null
+        use?: HubRepo["use"]
+      } = {},
+    ): HubRepo => ({
       id,
       downloads: 1,
       likes: 0,
       trending,
       parameters: billions && billions * 1e9,
+      contextLength:
+        options.contextLength === null ? undefined : (options.contextLength ?? 262_144),
       supportsImageInput: false,
-      templateTakesTools: tools,
+      templateTakesTools: options.tools ?? true,
+      use: options.use ?? "general",
     })
     const published: Record<string, HubRepo[]> = {
       unsloth: [
-        // The curated catalog holds Ornith 1.5 9B already.
+        // The curated catalog holds Ornith 1.5 9B already, and Gemma 4 26B A4B from Google's
+        // QAT repository, whose name is not the model's.
         repo("unsloth/Ornith-1.5-9B-GGUF", 9, 60),
+        repo("unsloth/gemma-4-26B-A4B-it-GGUF", 26, 55),
+        repo("unsloth/gemma-4-26B-A4B-it-qat-GGUF", 26, 52),
+        // An earlier Ornith, and another size and kind of the curated Gemma 4.
+        repo("unsloth/Ornith-1-4B-GGUF", 4, 51),
+        repo("unsloth/gemma-4-E2B-it-GGUF", 4.6, 51),
         repo("unsloth/Saluki-2-35B-GGUF", 35, 50),
+        // A family trends by its smallest member; the largest that fits stands for it.
+        repo("unsloth/Small-1B-GGUF", 1, 48),
         repo("unsloth/Big-120B-GGUF", 120, 45),
-        repo("unsloth/Quiet-8B-GGUF", 8, 44, false),
+        repo("unsloth/Quiet-8B-GGUF", 8, 44, { tools: false }),
+        // A window under Otis' 64K minimum, which llama-server cannot widen, or none reported.
+        repo("unsloth/Narrow-7B-GGUF", 7, 43, { contextLength: 32_768 }),
+        repo("unsloth/Unsized-6B-GGUF", 6, 42, { contextLength: null }),
+        // Unsloth tags MedGemma medical; ggml-org's copy carries no such tag.
+        repo("unsloth/medgemma-2-9B-it-GGUF", 9, 41, { use: "special" }),
+        repo("unsloth/Painter-12B-GGUF", 12, 41, { use: "none" }),
       ],
       "ggml-org": [
         repo("ggml-org/Small-3B-GGUF", 3, 40),
+        // Retired from the curated catalog as outclassed at its size, and its release's other size.
+        repo("ggml-org/gpt-oss-20b-GGUF", 20, 39),
+        repo("ggml-org/gpt-oss-12b-GGUF", 12, 39),
+        repo("ggml-org/medgemma-2-9B-it-GGUF", 9, 38),
+        repo("ggml-org/Listener-4B-GGUF", 4, 37, { use: "special" }),
         repo("ggml-org/Saluki-2-35B-GGUF", 35, 30),
+        // A later Ornith than the curated list holds.
+        repo("ggml-org/Ornith-2-12B-A2B-GGUF", 12, 20),
+        repo("ggml-org/Mystery-GGUF", undefined, 9),
       ],
     }
     const listed = [repo("someone/Roomy-40B-GGUF", 40, 0), repo("someone/Big-120B-GGUF", 120, 0)]
     mocks.searchHubModels.mockImplementation(async ({ author, query }) => {
       if (query) return listed
       if (author) return published[author] ?? []
-      return [repo("unsloth/Saluki-2-35B-GGUF", 35, 50), repo("someone/Mystery-GGUF", undefined, 9)]
+      throw new Error("Discover asks the official publishers alone.")
     })
     const app = await ready("otis-app-discover-")
     try {
       const discovery = await app.discoverHuggingFace()
       expect(discovery.publishers).toEqual(["unsloth", "ggml-org"])
-      // Busiest first: the curated, too large, and toolless ones out, and one Saluki 2 35B.
+      expect(mocks.searchHubModels.mock.calls.map(([filter]) => filter)).toEqual([
+        { author: "unsloth" },
+        { author: "ggml-org" },
+      ])
+      // Busiest first: the curated, too large, toolless, narrow, unsized, specialist, retired,
+      // and outdone ones out, one Saluki 2 35B, and the Small family's 3B.
       expect(discovery.recommended.map(({ id, fit }) => [id, fit])).toEqual([
         ["unsloth/Saluki-2-35B-GGUF", "fits"],
         ["ggml-org/Small-3B-GGUF", "fits"],
+        ["ggml-org/Ornith-2-12B-A2B-GGUF", "fits"],
       ])
-      // Trending lists only what it can size.
-      expect(discovery.trending.map(({ id }) => id)).toEqual(["unsloth/Saluki-2-35B-GGUF"])
+      // Trending lists every publisher's chat models it can size, the specialists among them.
+      expect(discovery.trending.map(({ id }) => id)).toEqual([
+        "unsloth/Ornith-1.5-9B-GGUF",
+        "unsloth/gemma-4-26B-A4B-it-GGUF",
+        "unsloth/gemma-4-26B-A4B-it-qat-GGUF",
+        "unsloth/Ornith-1-4B-GGUF",
+        "unsloth/gemma-4-E2B-it-GGUF",
+        "unsloth/Saluki-2-35B-GGUF",
+        "unsloth/Small-1B-GGUF",
+        "unsloth/Big-120B-GGUF",
+        "unsloth/Quiet-8B-GGUF",
+        "unsloth/Narrow-7B-GGUF",
+        "unsloth/Unsized-6B-GGUF",
+        "unsloth/medgemma-2-9B-it-GGUF",
+        "ggml-org/Small-3B-GGUF",
+        "ggml-org/gpt-oss-20b-GGUF",
+        "ggml-org/gpt-oss-12b-GGUF",
+        "ggml-org/medgemma-2-9B-it-GGUF",
+        "ggml-org/Listener-4B-GGUF",
+        "ggml-org/Saluki-2-35B-GGUF",
+        "ggml-org/Ornith-2-12B-A2B-GGUF",
+      ])
 
+      // A search reaches any repository.
       const found = await app.searchHuggingFace({ query: "roomy" })
       expect(found.map(({ fit }) => fit)).toEqual(["offload", "large"])
     } finally {

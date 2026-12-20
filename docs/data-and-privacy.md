@@ -89,9 +89,10 @@ expand on request in the desktop app.
   machine until the network returns, unless Local model when offline is switched off. With it on, Otis also downloads, while online, the pinned llama.cpp
   runtime that model needs from the llama.cpp GitHub releases, verified like every runtime download.
 - Managed local models download from Hugging Face, and the `llama-server` build from llama.cpp's GitHub releases.
-  Opening Settings → Models → Discover or `/hub` reads Hugging Face's public lists of GGUF repositories (trending,
-  and the trending ones of four GGUF publishers); a search sends its text, and sizing a repository sends its name,
-  plus a byte-range read of one GGUF header. `HF_TOKEN`, when set, goes only there. Checking for a newer llama.cpp
+  Opening Settings → Models → Discover or `/hub` reads Hugging Face's public lists of the GGUF repositories two
+  publishers, ggml-org and Unsloth, are converting now; a search sends its text, and sizing a repository sends its
+  name, plus byte-range reads of a GGUF header (of each part of a split file, for a model whose embedding table
+  llama.cpp leaves on disk). `HF_TOKEN`, when set, goes only there. Checking for a newer llama.cpp
   build reads `api.github.com`'s public list of llama.cpp releases, with no key; it happens when Settings →
   Inference or `/settings` shows llama.cpp, or once per run with **Keep llama.cpp up to date** on.
 - NVIDIA PAIR traffic goes to a loopback proxy. PAIR owns communication and routing within the user's cluster.

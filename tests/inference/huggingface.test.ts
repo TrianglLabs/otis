@@ -5,8 +5,14 @@ import { hubCommit, hubModel, hubRepo, searchHubModels } from "../../src/inferen
 type Tokens = { tokens: number }
 type Value = number | string | boolean | number[] | boolean[] | Tokens
 
-/** A GGUF header holding `entries`: numbers as uint32, arrays of uint32 or bool. */
-function gguf(entries: Record<string, Value>, { magic = 0x46554747, version = 3 } = {}) {
+/**
+ * A GGUF header holding `entries`, numbers as uint32 and arrays of uint32 or bool, then a table of
+ * one-dimensional f32 `tensors`, each starting `offset` bytes into the data.
+ */
+function gguf(
+  entries: Record<string, Value>,
+  { magic = 0x46554747, version = 3, tensors = [] as { name: string; offset: number }[] } = {},
+) {
   const parts: Uint8Array[] = []
   const u32 = (n: number) => {
     const bytes = new Uint8Array(4)
@@ -32,7 +38,7 @@ function gguf(entries: Record<string, Value>, { magic = 0x46554747, version = 3 
     typeof value === "string" ? 8 : typeof value === "boolean" ? 7 : 4
   u32(magic)
   u32(version)
-  u64(0)
+  u64(tensors.length)
   u64(Object.keys(entries).length)
   for (const [key, value] of Object.entries(entries)) {
     text(key)
@@ -50,6 +56,13 @@ function gguf(entries: Record<string, Value>, { magic = 0x46554747, version = 3 
       u32(type(value))
       scalar(value)
     }
+  }
+  for (const { name, offset } of tensors) {
+    text(name)
+    u32(1)
+    u64(1)
+    u32(0)
+    u64(offset)
   }
   const out = new Uint8Array(parts.reduce((total, part) => total + part.length, 0))
   let at = 0
@@ -97,6 +110,16 @@ describe("GGUF headers", () => {
     await expect(
       read(gguf({ "general.architecture": "ornith", "ornith.block_count": 4 })),
     ).rejects.toThrow("Otis could not read the model's architecture from model-Q4_0.gguf.")
+  })
+
+  it("refuses a model whose window is shorter than the 64K Otis needs", async () => {
+    await expect(read(dense({ "ornith.context_length": 16_384 }))).rejects.toThrow(
+      "owner/model has a 16,384-token context window; Otis needs at least 65,536 (64K) for " +
+        "local agent use.",
+    )
+    expect((await read(dense({ "ornith.context_length": 65_536 }))).nativeContextLength).toBe(
+      65_536,
+    )
   })
 })
 
@@ -161,6 +184,123 @@ describe("model geometry", () => {
   })
 })
 
+describe("tables llama.cpp leaves on disk", () => {
+  const GIB = 1024 ** 3
+  const qwen = (tensors: { name: string; offset: number }[], extra: Record<string, Value> = {}) =>
+    gguf(
+      {
+        "general.architecture": "qwen4exp",
+        "qwen4exp.block_count": 40,
+        "qwen4exp.embedding_length": 2048,
+        "qwen4exp.context_length": 1_048_576,
+        "qwen4exp.attention.head_count": 16,
+        "qwen4exp.attention.head_count_kv": 2,
+        // A vocabulary past the first megabyte, which the geometry alone would not wait for.
+        "tokenizer.ggml.tokens": { tokens: 100_000 },
+        ...extra,
+      },
+      { tensors },
+    )
+
+  /** The quantizations `hubModel` finds among `parts`, and the ranges it asked of each. */
+  async function read(parts: { path: string; size: number; header: Uint8Array<ArrayBuffer> }[]) {
+    const ranges: string[] = []
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith("/api/models/owner/model"))
+        return Response.json({ id: "owner/model", sha: "1" })
+      if (url.includes("/tree/"))
+        return Response.json(
+          parts.map(({ path, size }) => ({
+            type: "file",
+            path,
+            size,
+            lfs: { oid: "0".repeat(64) },
+          })),
+        )
+      const part = parts.find(({ path }) => url.endsWith(`/${path}`))
+      const range = new Headers(init?.headers).get("range") as string
+      ranges.push(`${part?.path} ${range}`)
+      const end = Number(range.split("-")[1])
+      return new Response(part?.header.subarray(0, end + 1), { status: 206 })
+    }) as typeof fetch
+    const { quants } = await hubModel("owner/model", { fetch: fake, env: {} })
+    return { quants, ranges }
+  }
+
+  it("counts a per-layer embedding table over 4 GiB out of every quantization's memory", async () => {
+    const table = [
+      { name: "token_embd.weight", offset: 0 },
+      { name: "per_layer_token_embd.weight", offset: GIB },
+      { name: "blk.0.attn_q.weight", offset: 6.5 * GIB },
+    ]
+    const { quants, ranges } = await read([
+      { path: "Qwen4-Q2_K.gguf", size: 20 * GIB, header: qwen(table) },
+      { path: "Qwen4-Q4_K.gguf", size: 25 * GIB, header: qwen(table) },
+    ])
+    expect(quants.map(({ quant, lazyBytes }) => [quant, lazyBytes])).toEqual([
+      ["Q2_K", 5.5 * GIB],
+      ["Q4_K", 5.5 * GIB],
+    ])
+    // The whole header of the smallest, past its vocabulary to the tensor table.
+    expect(ranges).toEqual(["Qwen4-Q2_K.gguf bytes=0-1048575", "Qwen4-Q2_K.gguf bytes=0-4194303"])
+  })
+
+  it("finds the table in a later part, running to that part's end", async () => {
+    const first = qwen([{ name: "token_embd.weight", offset: 0 }], { "general.alignment": 64 })
+    const second = gguf(
+      { "split.no": 1 },
+      {
+        tensors: [
+          { name: "blk.0.attn_q.weight", offset: 0 },
+          { name: "per_layer_token_embd.weight", offset: GIB },
+        ],
+      },
+    )
+    const { quants } = await read([
+      { path: "Qwen4-Q2_K-00001-of-00002.gguf", size: 2 * GIB, header: first },
+      { path: "Qwen4-Q2_K-00002-of-00002.gguf", size: 7 * GIB, header: second },
+    ])
+    // The second part's data starts where its header ends, aligned to 32 bytes.
+    const dataStart = Math.ceil(second.length / 32) * 32
+    expect(quants[0].lazyBytes).toBe(7 * GIB - dataStart - GIB)
+  })
+
+  it("keeps a smaller table resident, and reads no tensor table for another architecture", async () => {
+    const small = await read([
+      {
+        path: "Qwen4-Q2_K.gguf",
+        size: 20 * GIB,
+        header: qwen([
+          { name: "per_layer_token_embd.weight", offset: 0 },
+          { name: "blk.0.attn_q.weight", offset: 4 * GIB },
+        ]),
+      },
+    ])
+    expect(small.quants[0].lazyBytes).toBeUndefined()
+
+    const ornith = gguf(
+      {
+        "general.architecture": "ornith",
+        "ornith.block_count": 4,
+        "ornith.embedding_length": 4096,
+        "ornith.context_length": 262_144,
+        "ornith.attention.head_count": 32,
+        "tokenizer.ggml.tokens": { tokens: 100_000 },
+      },
+      {
+        tensors: [
+          { name: "per_layer_token_embd.weight", offset: 0 },
+          { name: "blk.0.attn_q.weight", offset: 8 * GIB },
+        ],
+      },
+    )
+    const other = await read([{ path: "Ornith-Q4_0.gguf", size: 20 * GIB, header: ornith }])
+    expect(other.quants[0].lazyBytes).toBeUndefined()
+    expect(other.ranges).toEqual(["Ornith-Q4_0.gguf bytes=0-1048575"])
+  })
+})
+
 describe("Hugging Face repositories", () => {
   it("reads a repository from its id, short name, or link", () => {
     expect(hubRepo("unsloth/Ornith-9B-GGUF")).toBe("unsloth/Ornith-9B-GGUF")
@@ -193,15 +333,29 @@ describe("Hugging Face repositories", () => {
           id: "someone/Ornith-Mini-GGUF",
           downloads: 1,
           likes: 0,
-          gguf: { total: 2.1e9, chat_template: "{{ messages }}" },
+          gguf: { total: 2.1e9, context_length: 131_072, chat_template: "{{ messages }}" },
         },
-        // A repository of adapters reports no model's worth of parameters, and no template.
-        { id: "someone/Ornith-LoRA", downloads: 1, likes: 0, gguf: { total: 4e6 } },
+        // Hugging Face read a draft or an adapter, which has no context length: its count says
+        // nothing of the model's size.
+        { id: "someone/Ornith-Flash-GGUF", downloads: 1, likes: 0, gguf: { total: 1.1e8 } },
+        // A specialist, or a chat model that also hears: Otis lists them but recommends neither.
+        { id: "unsloth/medornith-9B-GGUF", pipeline_tag: "image-text-to-text", tags: ["medical"] },
+        // A size in lower case counts too.
+        { id: "ggml-org/Ornith-Voice-20b-GGUF", pipeline_tag: "audio-text-to-text" },
+        // Neither a model that draws nor a decision model, which only scores options, chats.
+        { id: "unsloth/Ornith-Image-GGUF", pipeline_tag: "text-to-image" },
+        {
+          id: "ggml-org/Ornith-Judge-GGUF",
+          pipeline_tag: "text-generation",
+          tags: ["decision-model"],
+        },
       ])
     }) as typeof fetch
-    await expect(
-      searchHubModels({ query: "https://hf.co/unsloth/Ornith-9B-GGUF" }, { fetch: fake }),
-    ).resolves.toEqual([
+    const found = await searchHubModels(
+      { query: "https://hf.co/unsloth/Ornith-9B-GGUF" },
+      { fetch: fake },
+    )
+    expect(found.slice(0, 3)).toEqual([
       {
         id: "unsloth/Ornith-9B-GGUF",
         downloads: 9,
@@ -211,6 +365,7 @@ describe("Hugging Face repositories", () => {
         contextLength: 262_144,
         supportsImageInput: true,
         templateTakesTools: true,
+        use: "general",
       },
       {
         id: "someone/Ornith-Mini-GGUF",
@@ -218,10 +373,25 @@ describe("Hugging Face repositories", () => {
         likes: 0,
         trending: 0,
         parameters: 2.1e9,
+        contextLength: 131_072,
         supportsImageInput: false,
         templateTakesTools: false,
+        use: "general",
       },
-      { id: "someone/Ornith-LoRA", downloads: 1, likes: 0, trending: 0, supportsImageInput: false },
+      {
+        id: "someone/Ornith-Flash-GGUF",
+        downloads: 1,
+        likes: 0,
+        trending: 0,
+        supportsImageInput: false,
+        use: "general",
+      },
+    ])
+    expect(found.slice(3).map(({ id, parameters, use }) => [id, parameters, use])).toEqual([
+      ["unsloth/medornith-9B-GGUF", 9e9, "special"],
+      ["ggml-org/Ornith-Voice-20b-GGUF", 20e9, "special"],
+      ["unsloth/Ornith-Image-GGUF", undefined, "none"],
+      ["ggml-org/Ornith-Judge-GGUF", undefined, "none"],
     ])
     const query = new URL(urls[0]).searchParams
     expect(Object.fromEntries(query)).toMatchObject({
@@ -236,6 +406,7 @@ describe("Hugging Face repositories", () => {
       "likes",
       "trendingScore",
       "pipeline_tag",
+      "tags",
       "gguf",
     ])
 
@@ -290,9 +461,17 @@ describe("Hugging Face repositories", () => {
           file("BF16/Ornith-9B-BF16-00001-of-00002.gguf", 10e9, 2),
           file("Ornith-9B-Q8_0.gguf", 9.5e9, 3),
           file("Ornith-9B-Q4_K_M.gguf", 5.4e9, 4),
+          file("Ornith-9B-NVFP4.gguf", 5.9e9, 11),
           file("mmproj-F32.gguf", 1.6e9, 5),
           file("mmproj-F16.gguf", 0.8e9, 6),
+          // Speculative-decoding drafts, smaller than any quantization, as ggml-org and Unsloth
+          // name them.
           file("mtp-Ornith-9B-Q8_0.gguf", 0.4e9, 7),
+          file("eagle3-Ornith-9B-Q8_0.gguf", 0.9e9, 9),
+          file("MTP/dflash-Ornith-9B-Q4_K_M.gguf", 1.1e9, 10),
+          file("dspark-Ornith-9B-Q8_0.gguf", 0.6e9, 12),
+          // A LiLiCorr draft ends in its quantization like the weights it corrects.
+          file("LiLiCorr/lilicorr-Ornith-9B-NVFP4.gguf", 0.3e9, 13),
           file("Ornith-9B.imatrix.gguf", 0.01e9, 8),
           { type: "file", path: "README.md", size: 10 },
         ])
@@ -308,10 +487,11 @@ describe("Hugging Face repositories", () => {
     expect(model.templateTakesTools).toBe(true)
     expect(model.quants.map((quant) => quant.id)).toEqual([
       "hf.co/unsloth/Ornith-9B-GGUF:Q4_K_M",
+      "hf.co/unsloth/Ornith-9B-GGUF:NVFP4",
       "hf.co/unsloth/Ornith-9B-GGUF:Q8_0",
       "hf.co/unsloth/Ornith-9B-GGUF:BF16",
     ])
-    expect(model.quants[2]).toMatchObject({
+    expect(model.quants[3]).toMatchObject({
       displayName: "Ornith-9B",
       sourceModel: "unsloth/Ornith-9B-GGUF",
       ggufRepo: "unsloth/Ornith-9B-GGUF",

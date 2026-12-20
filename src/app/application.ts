@@ -7,7 +7,7 @@ import { loadProjectContext } from "../core/context.js"
 import { validateAttachments } from "../inference/attachments.js"
 import { hostedProviderReachable } from "../inference/catalog.js"
 import { listHostedModels } from "../inference/client.js"
-import { requireLocalContextLength } from "../inference/context-policy.js"
+import { LOCAL_MIN_CONTEXT_LENGTH, requireLocalContextLength } from "../inference/context-policy.js"
 import { describeError } from "../inference/errors.js"
 import {
   deleteLocalGguf,
@@ -21,6 +21,7 @@ import {
   HUB_PUBLISHERS,
   type HubRepo,
   hubCommit,
+  hubFamily,
   hubModel,
   hubName,
   searchHubModels,
@@ -40,6 +41,7 @@ import {
   type LocalModelSpec,
   localModelFiles,
   localModelWeightBytes,
+  RETIRED_LOCAL_MODELS,
 } from "../inference/local-catalog.js"
 import { estimateLocalFit, fitLocalModel, type LocalFitEstimate } from "../inference/local-fit.js"
 import type { LocalThinkingState } from "../inference/local-thinking.js"
@@ -2212,8 +2214,8 @@ Write the note in two to four sentences: what the phrase means in this answer, a
   /**
    * A Hugging Face repository's GGUF quantizations, each with what it would take on this
    * machine: the context the fit allows and the memory at it, or the memory it needs at the
-   * least context when it does not fit. The recommended one is the largest that leaves the GPU
-   * room for at least 32K of context (or the model's whole window), short of full precision.
+   * least context when it does not fit. The recommended one is the largest that runs wholly on
+   * the GPU, which the fit allows only with Otis' 64K minimum context, short of full precision.
    */
   async huggingFaceModel(repo: string): Promise<HubModelView> {
     const [model, hardware] = await Promise.all([hubModel(repo), detectHardware()])
@@ -2238,17 +2240,10 @@ Write the note in two to four sentences: what the phrase means in this answer, a
         }
       }),
     )
-    // The quantizations come smallest first and share one header's window.
+    // The quantizations come smallest first and share one header.
     const [spec] = model.quants
-    const window = Math.min(spec.nativeContextLength, 32_768)
     const best = quants
-      .filter(
-        (quant) =>
-          quant.fits &&
-          !quant.cpuOffload &&
-          !/^(B?F16|F32)$/i.test(quant.quant) &&
-          quant.contextLength >= window,
-      )
+      .filter((quant) => quant.fits && !quant.cpuOffload && !/^(B?F16|F32)$/i.test(quant.quant))
       .at(-1)
     if (best) best.recommended = true
     return {
@@ -2268,33 +2263,55 @@ Write the note in two to four sentences: what the phrase means in this answer, a
   }
 
   /**
-   * What to add when nothing is searched: what the GGUF publishers are converting now that would
-   * run here and takes tools, one repository a model and none the curated catalog already holds;
-   * and what is trending on Hugging Face, whose size it knows.
+   * What to add when nothing is searched, from the official publishers alone: what they convert
+   * now that Otis can chat with and size, trending first; and of it, up to three general models of
+   * text or text and images that would run here on the GPU, take tools, and have at least Otis'
+   * 64K of context: one a family, its largest that fits, and none of a release the curated
+   * catalog holds or retired, or an earlier one of its line.
    */
   async discoverHuggingFace(): Promise<HubDiscovery> {
-    const [hardware, trending, ...published] = await Promise.all([
+    const [hardware, ...published] = await Promise.all([
       detectHardware(),
-      searchHubModels({}),
-      ...HUB_PUBLISHERS.map((author) => searchHubModels({ author, limit: 12 })),
+      ...HUB_PUBLISHERS.map((author) => searchHubModels({ author })),
     ])
-    const model = (repo: string) => hubName(repo).toLowerCase()
-    const seen = new Set(LOCAL_MODELS.map((spec) => model(spec.ggufRepo)))
-    const recommended = published
+    const trending = published
       .flat()
+      .filter((repo) => repo.use !== "none")
       .sort((left, right) => right.trending - left.trending)
       .map((repo) => sizedRepo(repo, hardware))
-      .filter((repo) => {
-        if (repo.fit !== "fits" || !repo.templateTakesTools || seen.has(model(repo.id)))
-          return false
-        seen.add(model(repo.id))
-        return true
-      })
-    return {
-      publishers: HUB_PUBLISHERS,
-      recommended: recommended.slice(0, 3),
-      trending: trending.map((repo) => sizedRepo(repo, hardware)).filter((repo) => repo.fit),
+      .filter((repo) => repo.fit)
+    const model = (repo: string) => hubName(repo).toLowerCase()
+    // A model one publisher tags as a specialist is one under another's bare tags too.
+    const specialists = new Set(
+      trending.filter((repo) => repo.use === "special").map((repo) => model(repo.id)),
+    )
+    // A family's line and release: its words before the first number, and that number. Qwen3.5
+    // 9B is Qwen's 3.5, and Muse Glimmer 30B the first Muse Glimmer, before 1.5.
+    const release = (family: string) =>
+      [family.replace(/[-_.v]*\d.*$/, ""), Number(/\d+(?:\.\d+)?/.exec(family)?.[0] ?? 0)] as const
+    // The newest release of each line the curated list holds or retired, which stands for that
+    // release's other models and outdoes the earlier ones.
+    const curated = new Map<string, number>()
+    const names = [
+      ...LOCAL_MODELS.flatMap((spec) => [spec.ggufRepo, spec.sourceModel]),
+      ...RETIRED_LOCAL_MODELS.map((retired) => retired.sourceModel),
+    ]
+    for (const [line, version] of names.map((name) => release(hubFamily(name))))
+      curated.set(line, Math.max(version, curated.get(line) ?? 0))
+    // One model a family, the largest that runs here, in the order its family first trends.
+    const families = new Map<string, HubRepoView>()
+    for (const repo of trending) {
+      // A window Hugging Face does not report may be any size.
+      const short = (repo.contextLength ?? 0) < LOCAL_MIN_CONTEXT_LENGTH
+      if (repo.use !== "general" || repo.fit !== "fits" || !repo.templateTakesTools || short)
+        continue
+      const family = hubFamily(repo.id)
+      const [line, version] = release(family)
+      if (specialists.has(model(repo.id)) || version <= (curated.get(line) ?? -1)) continue
+      const kept = families.get(family)
+      if (!kept || (repo.parameters ?? 0) > (kept.parameters ?? 0)) families.set(family, repo)
     }
+    return { publishers: HUB_PUBLISHERS, recommended: [...families.values()].slice(0, 3), trending }
   }
 
   /**

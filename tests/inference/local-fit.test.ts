@@ -6,7 +6,11 @@ import {
   type LocalModelSpec,
   localModelWeightBytes,
 } from "../../src/inference/local-catalog.js"
-import { fitLocalModel, memoryRequiredFor } from "../../src/inference/local-fit.js"
+import {
+  estimateLocalFit,
+  fitLocalModel,
+  memoryRequiredFor,
+} from "../../src/inference/local-fit.js"
 
 const GIBIBYTE = 1024 ** 3
 const MEBIBYTE = 1024 ** 2
@@ -309,14 +313,19 @@ describe("local model fit", () => {
       available: true,
       requiresCpuOffload: false,
     })
-    // One tier down, the weights still load with layers on the CPU.
+    // Its 27 GiB n-gram table stays on disk, so 96 GiB holds it on the GPU; at 64 GiB, the
+    // weights still load with layers on the CPU.
     expect(fitLocalModel(qwen, appleHardware(96))).toMatchObject({
+      available: true,
+      requiresCpuOffload: false,
+    })
+    expect(fitLocalModel(qwen, appleHardware(64))).toMatchObject({
       available: true,
       requiresCpuOffload: true,
     })
     // Qwen's own Q8 packing takes over once the machine can hold it whole.
-    expect(fitLocalModel(qwen, appleHardware(192)).model.quant).toBe("UD-IQ3_XXS")
-    expect(fitLocalModel(qwen, appleHardware(256))).toMatchObject({
+    expect(fitLocalModel(qwen, appleHardware(128)).model.quant).toBe("UD-IQ3_XXS")
+    expect(fitLocalModel(qwen, appleHardware(192))).toMatchObject({
       available: true,
       requiresCpuOffload: false,
       model: { quant: "Q8_0", ggufRepo: "ggml-org/Qwen3.8-Flash-Next-GGUF" },
@@ -325,6 +334,33 @@ describe("local model fit", () => {
       available: true,
       requiresCpuOffload: true,
     })
+  })
+
+  it("counts a table llama.cpp reads on demand as resident on integrated graphics", () => {
+    const qwen4 = findLocalModel("Qwen/Qwen4-35B-A3B")
+    const flashNext = findLocalModel("Qwen/Qwen3.8-Flash-Next")
+    if (!qwen4?.lazyBytes || !flashNext) throw new Error("missing n-gram table models")
+    // An AMD APU with 64 GiB: llama.cpp's Vulkan backend cannot map files for it, so it turns
+    // mmap off and reads every tensor whole.
+    const apu: HardwareProbe = {
+      platform: "linux",
+      arch: "x64",
+      backend: "vulkan",
+      gpuVendor: "amd",
+      unifiedMemory: true,
+      totalMemoryBytes: 64 * 1024 ** 3,
+      gpuMemoryBytes: 64 * 1024 ** 3,
+      gpuCount: 1,
+    }
+    const at64K = (hardware: HardwareProbe) =>
+      memoryRequiredFor(fitLocalModel(qwen4, hardware).model, 65_536)
+    expect(at64K(apu) - at64K(linux32)).toBe(qwen4.lazyBytes)
+    expect(at64K({ ...apu, platform: "win32" })).toBe(at64K(apu))
+    // Metal maps files, as a discrete card's backend does.
+    expect(fitLocalModel(qwen4, appleHardware(64)).model.lazyBytes).toBe(qwen4.lazyBytes)
+    // With its 28.8 GB table resident, Flash Next no longer fits the APU at all.
+    expect(fitLocalModel(flashNext, apu).available).toBe(false)
+    expect(fitLocalModel(flashNext, appleHardware(64)).available).toBe(true)
   })
 
   it("uses the full-attention and MLA cache geometries for the new models", () => {
@@ -389,11 +425,29 @@ function runtimeOverhead(model: LocalModelSpec, contextLength: number) {
   )
 }
 
-/** The KV cache alone: the footprint without weights and runtime buffers. */
+/** The KV cache alone: the footprint without resident weights and runtime buffers. */
 function kvCacheBytes(model: LocalModelSpec, contextLength: number) {
   return (
     memoryRequiredFor(model, contextLength) -
-    localModelWeightBytes(model) -
+    (localModelWeightBytes(model) - (model.lazyBytes ?? 0)) -
     runtimeOverhead(model, contextLength)
   )
 }
+
+describe("repository estimates", () => {
+  // A 32 GB card beside 30 GB of RAM: a 30B model at 4 bits stays on the card, and a 95B MoE's
+  // smallest 4-bit packing (MXFP4, 51 GB) runs with its experts spilling into RAM.
+  const card32: HardwareProbe = { ...linux32, totalMemoryBytes: 30 * GIBIBYTE }
+
+  it("rates a repository by the 4-bit packings it would likely publish", () => {
+    expect(estimateLocalFit(30e9, card32)).toBe("fits")
+    expect(estimateLocalFit(95e9, card32)).toBe("offload")
+    expect(estimateLocalFit(120e9, card32)).toBe("large")
+  })
+
+  it("recommends only what Q4_K_M would keep on the GPU", () => {
+    // 50B at Q4_K_M takes about 33 GB with its cache, more than the card; IQ4_XS would not.
+    expect(estimateLocalFit(50e9, card32)).toBe("offload")
+    expect(estimateLocalFit(40e9, card32)).toBe("fits")
+  })
+})

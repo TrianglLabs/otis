@@ -121,7 +121,7 @@ describe("model picker catalog", () => {
     [36, [GLIMMER]],
     [48, [GLIMMER]],
     [64, [GLIMMER]],
-    // NemoChonk needs 53.22 GiB, and ranks above Qwen3.8 Flash Next in less memory.
+    // NemoChonk needs 53.22 GiB, and ranks above Qwen3.8 Flash Next, which needs 52.7 GiB.
     [96, [NEMOCHONK]],
     [128, [NEMOCHONK]],
     [192, [NEMOCHONK]],

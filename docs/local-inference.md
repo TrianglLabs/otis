@@ -128,7 +128,7 @@ llama.cpp's 1 GiB margin per device—the order is GLM-5.3, NemoChonk Nano 95B A
 Muse Glimmer 1.5 30B, Qwen4 35B A3B, Qwen3.8 27B, LFM2.5 24B A2B, Underdog Saluki 27B, Ornith 1.5 9B / Gemma 4 12B,
 then LFM2.5 2.6B. NemoChonk ranks above Flash Next, and Glimmer above Qwen4, because Artificial Analysis'
 Intelligence Index scores them higher (33 and 31 against Qwen4's 24 on v5.1, and Mistral's 35.7 against Flash Next's
-28.2 on v5.0.2); NemoChonk also needs less memory than Flash Next. A GPU-resident fit does not need host RAM for its layers, so extra
+28.2 on v5.0.2); at 64K the two need about the same memory. A GPU-resident fit does not need host RAM for its layers, so extra
 system RAM alone does not promote a larger model and little system RAM does not hide one. Without such a GPU—CPU-only
 hosts, GPUs whose VRAM is unreported, and GPUs too small to hold any model whole—generation is bound by host memory
 bandwidth, and the order prefers mixtures of experts with few active parameters and small dense models: NemoChonk
@@ -152,8 +152,9 @@ Examples with a dedicated GPU:
 | 384 GiB and above | GLM-5.3 |
 
 Qwen3.8 Flash Next comes in two packings: an 82 GB IQ3 conversion of the official checkpoint, and Qwen's own Q8
-conversion at 163 GB. Otis downloads the Q8 one when the applicable memory, dedicated VRAM, unified memory, or host
-RAM on a CPU-only host, exceeds 192 GiB, so a 256 GiB Mac gets it and a 192 GiB one keeps the IQ3 packing.
+conversion at 163 GB. Both keep its 28.8 GB n-gram table on disk, so the Q8 one holds about 128 GiB at 64K. Otis
+downloads it when the applicable memory, dedicated VRAM, unified memory, or host RAM on a CPU-only host, exceeds
+128 GiB, so a 192 GiB Mac gets it and a 128 GiB one keeps the IQ3 packing.
 
 On Apple silicon, Metal can wire at most the GPU working set (`recommendedMaxWorkingSetSize`). macOS 15 and earlier
 report about two thirds of unified memory up to 36 GiB and three quarters above; macOS 26 and later report 78% (an
@@ -195,13 +196,22 @@ tool execution in the Otis runtime instead of enabling llama.cpp's built-in tool
 Beyond the curated list, any public GGUF repository on Hugging Face can be added: from **Settings → Models →
 Discover** in the desktop app, or `/hub` in the terminal.
 
-With nothing searched, Discover recommends three repositories for this computer and lists what is trending on Hugging
-Face. Recommendations come from what ggml-org (llama.cpp's own) and Unsloth are converting now: one repository per
-model, none the curated list already holds, each likely to run here and with a chat template that
-takes tools. A listed repository that would run only partly on the CPU says so, and one too large for this computer
-is dimmed: an estimate from its parameter count (the size its name states, else Hugging Face's count) at a typical
-4-bit quantization, about 15% more for the context cache and buffers. The publishers above also filter a search.
-`/hub` alone shows the same lists; `/hub <search or link>` searches.
+With nothing searched, Discover lists only what the official publishers, ggml-org (llama.cpp's own) and Unsloth,
+are converting now, trending first, and only chat models: not ones that draw, transcribe, or embed, nor decision
+models, which only score options. It recommends up to three of them for this computer: general models of text, or of
+text and images, not ones made for one field (Hugging Face tags MedGemma medical) or that also hear or watch; each
+likely to run here on the GPU, with a reported context window of at least 64K and a chat template that takes tools.
+It recommends one model per family, the largest of them that fits, so Qwen3.5's 9B would stand for its 4B and 2B.
+It skips the releases the curated list covers. A line's release is the first number in its name once sizes are gone:
+the curated Qwen4 35B A3B covers every Qwen up to 4, Qwen3.5 included, and Muse Glimmer 1.5 covers the first Muse
+Glimmer. A later release of a curated line, a Qwen 5, is recommended. A release the curated list retired counts the
+same way: gpt-oss 20B's retirement covers gpt-oss 120B. A listed repository that would
+run only partly on the CPU says so, and one too large for this computer is dimmed. Both are estimates from its
+parameter count: the size its name states, else Hugging Face's count from a model file it read. To that it adds
+about 15% for the context cache and buffers. It counts at Q4_K_M's 4.85 bits a weight to run on the GPU, which
+recommendations rely on, and at 4.25 bits, the smallest common 4-bit size (IQ4_XS, MXFP4), to run partly on the CPU.
+A search reaches any repository; the publishers above also filter one. `/hub` alone shows the same lists;
+`/hub <search or link>` searches.
 
 Open a repository to see each quantization it publishes, sized exactly for this computer before anything downloads:
 
@@ -209,10 +219,17 @@ Open a repository to see each quantization it publishes, sized exactly for this 
 - the context the fit allows and the memory it takes there, or that it runs only with some layers on the CPU; or
 - the memory it needs, when it is more than this computer has. Those cannot be downloaded.
 
-**Best fit** marks the largest quantization that stays on the GPU with at least 32K of context (or the model's whole
-window), short of full precision. The figures come from the model's GGUF header, read by byte range from the smallest
-quantization, so sizing a repository downloads a few megabytes at most. They use the same estimate as the curated
-models, described below; a sliding window whose layers the header does not name is counted as full attention.
+**Best fit** marks the largest quantization that stays on the GPU with at least 64K of context, short of full
+precision. A model whose own window is shorter cannot run in Otis, since llama-server serves no more than that
+window, so Discover says so instead of listing its quantizations. The figures come from the model's GGUF header,
+read by byte range from the smallest quantization, so sizing a repository downloads a few megabytes. Architectures
+whose per-layer embedding table llama.cpp reads from disk on demand once it passes 4 GiB are Gemma 4, Qwen4 (with
+Qwen3.8 Flash Next), DeepSeek V4.1, and Hunyuan V4 Flash. For those, Discover reads on to the tensor table, a few
+tens of megabytes, and leaves the table out of every quantization's memory. A larger quantization stores the table
+at least as precisely, so its own table is at least as large, and the estimate errs high. Speculative-decoding
+drafts (MTP, DFlash, EAGLE-3, DSpark, LiLiCorr) and importance matrices that ride along in a repository are not
+quantizations and never lend their header. The figures use the same estimate as the curated models, described below;
+a sliding window whose layers the header does not name is counted as full attention.
 
 Downloading a quantization pins it to the repository's current commit and each file's SHA-256 as Hugging Face lists
 it, then downloads and verifies it in the background. Its progress shows on its row in Discover and Library, and in
@@ -253,13 +270,16 @@ local model first loads. An Otis release that pins a build past the one chosen g
 ## Context and memory estimates
 
 For a model that is not running, the picker labels its calculated context as `Est.`. The `memory` figure is the
-estimated use: the selected GGUF files, the model's KV cache at that context, and the runtime buffers llama.cpp
+estimated use: the selected GGUF files, less a per-layer embedding table llama.cpp leaves on disk (Qwen4's 11.5 GB
+and Qwen3.8 Flash Next's 28.8 GB n-gram tables), the model's KV cache at that context, and the runtime buffers llama.cpp
 reserves for one 512-token micro-batch: an f32 logits slice (`vocab_size` × 512 × 4 bytes), an f16 attention mask
 on the host and on the device (2 × context × 512 × 2 bytes), eight widths of activations (8 × `hidden_size` × 512 ×
 4 bytes), and a 512 MiB floor for the process. For the catalog that is 0.9 to 1.25 GiB at 64K and up to 2.9 GiB for
 GLM-5.3 at its 1M native context; the pinned runtime reports 409 MiB of device and 136 MiB of host compute buffers
 for LFM2.5 2.6B at 128K against 538 MiB modeled. A sliding-window cache holds its window plus one micro-batch, in
-256-cell steps (1,536 cells for Gemma 4, 2,560 for Muse Glimmer 1.5), as llama.cpp allocates it. Otis separately reserves 15% of
+256-cell steps (1,536 cells for Gemma 4, 2,560 for Muse Glimmer 1.5), as llama.cpp allocates it. llama.cpp reads such a table from disk
+through mmap, which it turns off on integrated graphics other than Apple's (an AMD APU or Intel graphics, whose
+Vulkan device cannot map files), so there the table counts as resident. Otis separately reserves 15% of
 Apple unified memory (at least 3 GiB) or 10% of other system RAM (at least 2 GiB) for the host, and 1 GiB per
 GPU—llama.cpp's default `--fit-target`—inside the GPU budget. Unified memory is one pool; Otis does not add it
 twice as RAM and VRAM, and a Mac's GPU budget is the Metal working set less that margin. A dedicated GPU holds a

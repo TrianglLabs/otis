@@ -970,6 +970,7 @@ describe("AppShell settings navigation", () => {
       contextLength: 262_144,
       supportsImageInput: true,
       templateTakesTools: true,
+      use: "general",
       fit,
     })
     const ornith = repo("unsloth/Ornith-9B-GGUF", "fits", 9)
