@@ -307,8 +307,7 @@
   transition:
     background-color var(--motion),
     border-color var(--motion),
-    color var(--motion),
-    transform 120ms var(--ease);
+    color var(--motion);
   /* Capsules, like the segmented controls beside them. */
   border-radius: var(--radius-pill);
 }
@@ -338,10 +337,6 @@
 
 .btn-primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--accent) 88%, #fff);
-}
-
-.btn:active:not(:disabled) {
-  transform: translateY(0.5px);
 }
 
 /* The secondary button: a wash of the text colour with no outline, as System Settings and the

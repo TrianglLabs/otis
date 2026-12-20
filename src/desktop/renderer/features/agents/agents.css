@@ -128,7 +128,7 @@
   color: var(--text-dim);
   font: inherit;
   font-size: var(--text-ui);
-  font-weight: 520;
+  font-weight: 500;
   transition:
     background-color var(--motion) ease,
     color var(--motion) ease;
