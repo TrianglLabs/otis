@@ -20,6 +20,11 @@ type DevDataSandbox = {
    * default.
    */
   otisHome: string
+  /**
+   * Whether the installed profile is imported. Explicit test profiles and the demo opt out so
+   * they never inherit the developer's credentials, large files, or saved model.
+   */
+  importInstalled: boolean
 }
 
 /**
@@ -33,21 +38,22 @@ export function resolveDevData(env: {
   appData: string
   otisDevUserData: string | undefined
   otisHome: string | undefined
+  /**
+   * `OTIS_DEMO`: the window plays fixtures, so the runtime behind it keeps an `otis-demo` profile
+   * with nothing saved. Development's would start its saved model, routines, and daemon beside
+   * the installed app's.
+   */
+  demo: boolean
 }): DevDataSandbox | undefined {
   if (env.packaged) return undefined
-  const userData = resolve(cleanPath(env.otisDevUserData) ?? join(env.appData, "otis-dev"))
-  return { userData, otisHome: resolve(cleanPath(env.otisHome) ?? userData) }
-}
-
-function cleanPath(value: string | undefined) {
-  return value?.trim() || undefined
-}
-
-/**
- * Explicit test profiles opt out so they never inherit the developer's credentials or large files.
- */
-export function shouldInitializeDevProfile(env: { otisDevUserData?: string; otisHome?: string }) {
-  return !cleanPath(env.otisDevUserData) && !cleanPath(env.otisHome)
+  const devUserData = env.otisDevUserData?.trim()
+  const otisHome = env.otisHome?.trim()
+  const userData = resolve(devUserData || join(env.appData, "otis-dev"))
+  return {
+    userData,
+    otisHome: resolve(otisHome || (env.demo ? join(env.appData, "otis-demo") : userData)),
+    importInstalled: !env.demo && !devUserData && !otisHome,
+  }
 }
 
 /**
