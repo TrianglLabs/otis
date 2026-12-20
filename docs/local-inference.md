@@ -283,8 +283,11 @@ Vulkan device cannot map files), so there the table counts as resident. Otis sep
 Apple unified memory (at least 3 GiB) or 10% of other system RAM (at least 2 GiB) for the host, and 1 GiB per
 GPU—llama.cpp's default `--fit-target`—inside the GPU budget. Unified memory is one pool; Otis does not add it
 twice as RAM and VRAM, and a Mac's GPU budget is the Metal working set less that margin. A dedicated GPU holds a
-GPU-resident model on its own; a model that spills layers must fit GPU plus host memory. These are capacity estimates,
-not a guarantee against other applications consuming memory.
+GPU-resident model on its own; a model that spills layers must fit GPU plus host memory. These are capacity estimates
+for the whole machine. When it starts a model planned to run wholly on a dedicated GPU, Otis reads what the GPU has
+free from llama.cpp itself and does not start it when other programs, such as another Otis, leave too little for its
+64K minimum context: llama.cpp would move the rest into system RAM, which it does not check against what is free,
+until the system stopped it. A model already planned to spill, integrated graphics, and Macs start as before.
 
 At startup, llama.cpp performs the authoritative fit and chooses the actual context and GPU offload. Otis reads the
 loaded context from the server and labels it `loaded` for the active model. On Linux with a discrete GPU, layers that

@@ -332,7 +332,11 @@ their libraries are installed together atomically. The cache manifest fingerprin
 backend and all three companion libraries. CUDA variants have separate cache directories, preserving a cached Vulkan
 fallback. A bounded `--list-devices` probe checks actual GPU availability before model loading; a failed CUDA check
 selects Vulkan without discarding the CUDA cache. Vulkan must pass its own device check. The managed server receives
-the verified device names through `--device` so a disappearing backend cannot silently select another backend. If a
+the verified device names through `--device` so a disappearing backend cannot silently select another backend. The
+probe also reports what each device has free, as llama.cpp's fitter measures it, after Otis' own server has stopped:
+a model planned to run wholly on a dedicated GPU does not start when other programs leave too little for its 64K
+minimum context plus the fitter's 1 GiB margin per device, since llama.cpp would spill it into host memory it does not
+check against what is free. If a
 CUDA server exits during model loading with a recognized CUDA diagnostic, Otis cleans up that attempt and retries
 with verified Vulkan using the same GGUF; if Vulkan reports no device or exits with a recognized Vulkan diagnostic,
 it retries on the CPU build. The chain is strictly CUDA, Vulkan, CPU, never backwards, and each fallback emits a

@@ -48,7 +48,12 @@ import {
   unsupportedLlamaCppTargetMessage,
 } from "./llama-binary.js"
 import { type LocalModelSpec, localModelFiles } from "./local-catalog.js"
-import { fitLocalModel, type LocalModelFit } from "./local-fit.js"
+import {
+  fitLocalModel,
+  formatMemoryLabel,
+  type LocalModelFit,
+  memoryRequiredFor,
+} from "./local-fit.js"
 import { localThinkingParameters, minimalLocalThinkingLevel } from "./local-thinking.js"
 import type { ModelPickerStatus } from "./picker-catalog.js"
 import { parseChatCompletionStream } from "./stream-parser.js"
@@ -141,6 +146,11 @@ type ResolvedRuntime = {
   hardware: HardwareProbe
   managed: boolean
   devices?: string[]
+  /**
+   * What the devices have free as the server starts, after Otis' own stopped, as llama.cpp's
+   * fitter measures it: what other programs leave.
+   */
+  freeMemoryBytes?: number
 }
 
 type ServerLogs = { value: string; spawnError?: Error }
@@ -511,6 +521,20 @@ export class LlamaCppRuntime {
       fit = fitLocalModel(model, runtime.hardware)
       if (!fit.available) throw unavailableError(fit)
       model = fit.model
+      // A model planned for a dedicated GPU that other programs have crowded off it would spill
+      // into host memory, which llama.cpp's fitter does not weigh against what is free, until the
+      // system kills it. Its minimum context must fit in what they leave, past the fitter's
+      // margins. Integrated graphics share host RAM, of which Vulkan reports only a part.
+      const { freeMemoryBytes: free, devices = [], hardware } = runtime
+      const needed =
+        memoryRequiredFor(model, LOCAL_MIN_CONTEXT_LENGTH) +
+        devices.length * inferenceMemoryBudget(hardware).deviceHeadroomBytes
+      const planned = !fit.requiresCpuOffload && !hardware.unifiedMemory
+      if (planned && free !== undefined && needed > free)
+        throw new Error(
+          `${model.displayName} needs ${formatMemoryLabel(needed)} of GPU memory, and other ` +
+            `programs leave ${formatMemoryLabel(free)} free. Close them and try again.`,
+        )
     }
     const modelPath = await ensureLocalGguf(model, {
       dataDirectory: this.#options.dataDirectory,
@@ -793,14 +817,21 @@ export class LlamaCppRuntime {
         signal,
       )
       signal.throwIfAborted()
-      const expectedDevice = hardware.backend === "cuda" ? /^\s*CUDA\d+:/gm : /^\s*Vulkan\d+:/gm
-      const names = Array.from(devices.matchAll(expectedDevice), ([name]) =>
-        name.trim().slice(0, -1),
-      )
-      if (names.length) {
+      // `  CUDA0: NVIDIA GeForce RTX 5090 (32162 MiB, 31000 MiB free)`
+      const expectedDevice =
+        hardware.backend === "cuda"
+          ? /^\s*(CUDA\d+):(?:.*, (\d+) MiB free\))?/gm
+          : /^\s*(Vulkan\d+):(?:.*, (\d+) MiB free\))?/gm
+      const listed = Array.from(devices.matchAll(expectedDevice))
+      if (listed.length) {
         await removeUnpinnedRuntimeBundles(binaryRoot, hardware, this.release)
         notice()
-        return { ...runtime, devices: names }
+        const free = listed.reduce((sum, [, , mib]) => sum + Number(mib) * 1024 ** 2, 0)
+        return {
+          ...runtime,
+          devices: listed.map(([, name]) => name),
+          ...(Number.isFinite(free) ? { freeMemoryBytes: free } : {}),
+        }
       }
     } catch (error) {
       // A driver can be installed while unavailable inside this process/container.
