@@ -102,6 +102,16 @@ describe("system prompt", () => {
     expect(prompt).not.toContain("Avoid mermaid diagrams")
   })
 
+  it("tells interfaces with a Canvas what its HTML preview blocks", () => {
+    const now = new Date("2026-07-16T12:00:00Z")
+    const canvas = buildSystemPrompt({ now, outputCapabilities: { mermaid: true } })
+    expect(canvas).toContain("HTML files open in Canvas sandboxed and offline")
+    expect(canvas).toContain("Anything from a URL, CDNs included, is blocked")
+    expect(canvas).toContain("such as a 3D scene in plain WebGL")
+    // A terminal renders no HTML; a page there is opened in a browser, CDNs and all.
+    expect(buildSystemPrompt({ now })).not.toContain("sandboxed and offline")
+  })
+
   it("advertises TeX math only to interfaces whose Canvas renders it", () => {
     const plain = buildSystemPrompt({ now: new Date("2026-07-16T12:00:00Z") })
     expect(plain).toContain("Avoid TeX math markup")

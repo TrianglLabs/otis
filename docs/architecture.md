@@ -213,7 +213,9 @@ beside the session's published copies, so a reload shows what the live session s
 only when the selected reference or the watched file's content changes; metadata such as the version list updates
 without refetching the preview, and a stale fetch is ignored rather than shown.
 Webpage previews run in a separate opaque-origin document with a fixed CSP; source HTML inherits its network
-restrictions while inline interactions remain available. The preview frame cannot navigate or open windows: the main
+restrictions while inline interactions remain available. The desktop's system prompt lists what that leaves out
+(anything from a URL, network, eval, WebAssembly, workers, storage, pointer lock, and dialogs), so a page made for
+Canvas carries its code inline instead of loading it from a CDN. The preview frame cannot navigate or open windows: the main
 process allows subframes to load only the empty frame, their srcdoc body, and the bundled canvas and webpage
 documents, and the preview relays http(s) link clicks to the app, which opens them in the system browser. Markdown
 previews render relative image references as-is; only data: URIs and bundled assets resolve, since the renderer has
