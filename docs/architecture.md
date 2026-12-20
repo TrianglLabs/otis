@@ -642,6 +642,11 @@ process while the app is open, or on the daemon machine around the clock. A run'
 unless it is on screen. Routines are saved in `routines.json` beside `config.json`; a file that fails validation
 leaves routines unavailable and the rest of the app untouched.
 
+Quitting the desktop app stops the backend first (the turn, pending writes, and `llama-server`), then exits. On Linux
+the app holds logind's shutdown delay lock, so a power-off or reboot waits for that quit. Without it, systemd stops the
+app's scope with Chromium's helper processes in it, and Chromium, unable to relaunch its GPU process, aborts with
+SIGTRAP. Electron takes the lock only for a `shutdown` listener added after its first `powerMonitor` listener.
+
 `otis serve` (`src/cli/serve.ts`, `src/desktop/serve.ts`) hosts `DesktopRuntime` under Bun and serves it over one
 WebSocket per client (`ws`), JSON text frames with bytes as base64 (`src/desktop/wire.ts`). The pairing token rides
 the upgrade request as a bearer token; a wrong token is refused at the handshake, so a socket that is not paired

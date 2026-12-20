@@ -4,7 +4,7 @@ import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { app, BrowserWindow, dialog, Notification, shell } from "electron"
+import { app, BrowserWindow, dialog, Notification, powerMonitor, shell } from "electron"
 import electronUpdater from "electron-updater"
 import { fetch as undiciFetch } from "undici"
 import { describeError } from "../../inference/errors.js"
@@ -501,4 +501,17 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault()
     void stopBackend().finally(() => app.exit(0))
   })
+
+  // A Linux power-off stops the app's systemd scope, which kills Chromium's helpers with it;
+  // unable to relaunch its GPU process, Chromium aborts with SIGTRAP. logind's shutdown delay
+  // lock holds the power-off until Otis has quit. Electron takes the lock only for a shutdown
+  // listener added after its first powerMonitor listener, hence the empty one. Its typings omit
+  // the event a shutdown listener receives.
+  if (process.platform === "linux") {
+    powerMonitor.on("resume", () => {})
+    powerMonitor.on("shutdown", ((event: Electron.Event) => {
+      event.preventDefault()
+      if (!updater?.isInstalling()) app.quit()
+    }) as () => void)
+  }
 }
